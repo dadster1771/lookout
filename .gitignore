@@ -3,3 +3,4 @@ node_modules/
 *.local.json
 tmp/
 Secret.gs
+site/data/

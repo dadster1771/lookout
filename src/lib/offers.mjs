@@ -15,11 +15,16 @@ export function parseOffer(text = '') {
     extra = { pct: +extraMatch[1], conditional, text: ('Extra ' + extraMatch[1] + '% off ' + tail.replace(/^off\s*/i, '')).trim() };
     rest = t.slice(0, extraMatch.index);
   }
+  // "40% Off Taken at Checkout" on a full price tag is the same promise as "Extra 40% off at checkout".
+  const till = !extra && rest.match(/^(\d{1,2})\s?% off (?:taken|applied) at checkout$/i);
+  if (till) { extra = { pct: +till[1], conditional: false, text: `Extra ${till[1]}% off` }; rest = ''; }
   const upTo = /up to\s+\d{1,2}\s?%/i.test(rest);
   const base = rest.match(/(\d{1,2})\s?%\s*off/i);
   return { pct: base && !upTo ? +base[1] : null, upTo, extra, clearance: /clearance|final sale/i.test(t), text: t };
 }
 
+// What the till asks for once an unconditional extra has come off.
+export const atTill = (price, extra) => (extra && !extra.conditional ? Math.round(price * (100 - extra.pct)) / 100 : price);
 export const effective = (pct, extra) => (extra && !extra.conditional ? stack(pct, extra.pct) : pct);
 
 // The store's own stated price pair must agree with its own stated percentage.

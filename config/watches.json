@@ -2,19 +2,49 @@
   "settleDays": 3,
   "watches": [
     {
-      "id": "aritzia", "name": "Aritzia", "adapter": "aritzia",
+      "id": "aritzia", "name": "Aritzia", "adapter": "aritzia", "site": "https://www.aritzia.com/en/clothing",
+      "about": "Polished basics, tailoring and the Super Puff",
       "scope": { "depts": ["W"] },
       "scopeText": "Women's clothing",
       "rule": { "type": "sale_depth", "threshold": 20, "mode": "depth", "minCount": 20, "countBy": "product" }
     },
     {
-      "id": "oldnavy", "name": "Old Navy", "adapter": "oldnavy",
+      "id": "oldnavy", "name": "Old Navy", "adapter": "oldnavy", "site": "https://oldnavy.gapcanada.ca",
+      "about": "Easy everyday clothes at low prices",
       "scope": { "depts": ["W", "M"] },
       "scopeText": "Women's and men's clothing",
       "rule": {
         "type": "sale_depth", "threshold": 50, "mode": "breadth", "minCount": 20, "countBy": "variant",
         "share": { "announced": 0.25, "department": 0.3, "category": 0.5 }
       }
+    },
+    {
+      "id": "gap", "name": "Gap", "adapter": "gap", "site": "https://www.gapcanada.ca", "browse": true,
+      "about": "Denim, sweats and classic casual",
+      "scope": { "depts": ["W"] },
+      "scopeText": "Women's clothing",
+      "rule": { "type": "sale_depth", "threshold": 30, "mode": "depth", "minCount": 20, "countBy": "product" }
+    },
+    {
+      "id": "banana", "name": "Banana Republic", "adapter": "banana", "site": "https://bananarepublic.gapcanada.ca", "browse": true,
+      "about": "Work clothes, cashmere and dressier pieces",
+      "scope": { "depts": ["W"] },
+      "scopeText": "Women's clothing",
+      "rule": { "type": "sale_depth", "threshold": 30, "mode": "depth", "minCount": 20, "countBy": "product" }
+    },
+    {
+      "id": "athleta", "name": "Athleta", "adapter": "athleta", "site": "https://athleta.gapcanada.ca", "browse": true,
+      "about": "Leggings, sports bras and things to move in",
+      "scope": { "depts": ["W"] },
+      "scopeText": "Women's activewear",
+      "rule": { "type": "sale_depth", "threshold": 30, "mode": "depth", "minCount": 20, "countBy": "product" }
+    },
+    {
+      "id": "knix", "name": "Knix", "adapter": "shopify", "host": "knix.ca", "site": "https://knix.ca", "browse": true, "optional": true,
+      "about": "Comfy bras, underwear and swim",
+      "scope": { "depts": ["W"] },
+      "scopeText": "Women's intimates and swim",
+      "rule": { "type": "sale_depth", "threshold": 30, "mode": "depth", "minCount": 20, "countBy": "product" }
     }
   ]
 }

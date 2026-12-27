@@ -1,9 +1,10 @@
 /**
- * Free backend: one Google Sheet, one web app. Stores push subscriptions and store requests.
+ * Free backend: one Google Sheet, one web app. Stores push subscriptions, store requests and feedback.
  * Run setup() once. It creates the Sheet. The secret comes from Secret.gs, a one-line file
  * (var SHARED_SECRET = '...') that lives only in the private script project, never in the repository.
  */
-var SUBS = ['endpoint', 'p256dh', 'auth', 'muted', 'freq', 'createdAt', 'updatedAt', 'welcomedAt', 'confirmedAt', 'lastSentAt', 'sent'];
+var SUBS = ['endpoint', 'p256dh', 'auth', 'muted', 'freq', 'createdAt', 'updatedAt', 'welcomedAt', 'confirmedAt', 'lastSentAt', 'sent', 'watching'];
+var SAYS = ['at', 'kind', 'what they said'];
 var REQS = ['at', 'store', 'watch for', 'status'];
 var MAX_SUBS = 20, MAX_REQS = 300;
 
@@ -27,7 +28,7 @@ function doPost(e) {
     var raw = e && e.postData && e.postData.contents || '';
     if (raw.length > 60000) throw new Error('too large');
     var body = JSON.parse(raw);
-    var open = { subscribe: subscribe, prefs: prefs, unsubscribe: unsubscribe, confirm: confirm, request: request };
+    var open = { subscribe: subscribe, prefs: prefs, unsubscribe: unsubscribe, confirm: confirm, request: request, feedback: feedback };
     var closed = { list: list, sent: sent };
     var fn = open.hasOwnProperty(body.action) && open[body.action];
     if (!fn && closed.hasOwnProperty(body.action)) {
@@ -66,6 +67,7 @@ function find(endpoint) { return rows().filter(function (r) { return r.endpoint 
 
 function cleanPrefs(b, o) {
   if (b.muted) o.muted = JSON.stringify(b.muted.filter(function (x) { return /^[a-z0-9-]{1,30}$/.test(x); }).slice(0, 30));
+  if (b.watch) o.watching = JSON.stringify(b.watch.filter(function (x) { return /^[a-z0-9-]{1,30}:[A-Za-z0-9-]{1,40}(:c)?$/.test(x); }).slice(0, 80));
   if (b.freq) o.freq = b.freq === 'weekly' ? 'weekly' : 'every';
 }
 function subscribe(b) {
@@ -92,10 +94,18 @@ function request(b) {
   if (sh.getLastRow() > MAX_REQS) throw new Error('full');
   sh.appendRow([now(), store, want, 'new']);
 }
+function feedback(b) {
+  var kind = ['love', 'change', 'wish'].indexOf(b.kind) < 0 ? 'other' : b.kind, said = text(b.text, 1000);
+  if (!said) throw new Error('nothing was written');
+  var book = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')), sh = book.getSheetByName('your say');
+  if (!sh) { sh = book.insertSheet('your say'); sh.appendRow(SAYS); }
+  if (sh.getLastRow() > 1000) throw new Error('full');
+  sh.appendRow([now(), kind, said]);
+}
 function list() {
   return { subs: rows().map(function (r) {
     return { endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth, muted: JSON.parse(r.muted || '[]'), freq: r.freq || 'every',
-      welcomedAt: stamp(r.welcomedAt), confirmedAt: stamp(r.confirmedAt), lastSentAt: stamp(r.lastSentAt), sent: JSON.parse(r.sent || '[]') };
+      welcomedAt: stamp(r.welcomedAt), confirmedAt: stamp(r.confirmedAt), lastSentAt: stamp(r.lastSentAt), sent: JSON.parse(r.sent || '[]'), watching: JSON.parse(r.watching || '[]') };
   }) };
 }
 function sent(b) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import * as webpush from 'web-push';
 import { startBackend } from './fakes.mjs';
-import { deliver, api } from '../src/send.mjs';
+import { deliver, api, dropsFor } from '../src/send.mjs';
 
 export const phone = (n = 1) => {
   const e = crypto.createECDH('prime256v1'); e.generateKeys();
@@ -33,6 +33,17 @@ test('backend: subscriptions, preferences, off switch, requests and secrets', as
     await post(b, { action: 'request', store: 'Lego', want: '=IMPORTXML("http://evil")' });
     assert.equal((await post(b, { action: 'request', store: '', want: 'x' })).ok, false);
     const row = b.sheets.requests.rows[1]; assert.equal(row[1], 'Lego'); assert.equal(row[2][0], "'");
+  } finally { b.close(); }
+});
+test('a saved thing that got cheaper is one message, only for whoever saved it', async () => {
+  const b = await startBackend(), p = phone(), day = '2027-01-02', it = (n, was, now, on = day) => ({ i: `gap:${n}`, n: `Tee ${n}`, p: now, y: [was, on] });
+  try {
+    await post(b, { action: 'subscribe', subscription: p, watch: ['gap:1', 'gap:2', 'aritzia:3:c', '=evil', 'x'.repeat(99)] });
+    let [s] = (await api(b.url, b.secret, { action: 'list' })).subs; assert.deepEqual(s.watching, ['gap:1', 'gap:2', 'aritzia:3:c']);
+    const items = [it(1, 50, 30), it(2, 40, 39.5), it(9, 90, 10)], [m, ...rest] = dropsFor(s, items, day);
+    assert.equal(rest.length, 0); assert.equal(m.open, 'item:gap:1'); assert.equal(m.body, 'Tee 1 is $30.00, was $50.00.');
+    assert.deepEqual(dropsFor(s, [it(1, 50, 30, '2027-01-01')], day), []); assert.equal(dropsFor(s, [it(1, 50, 30), it(2, 40, 20)], day)[0].title, '2 things you saved got cheaper');
+    await post(b, { action: 'prefs', endpoint: p.endpoint, watch: [] }); [s] = (await api(b.url, b.secret, { action: 'list' })).subs; assert.deepEqual(s.watching, []);
   } finally { b.close(); }
 });
 test('sender: expired phones are removed, failures are reported, muted phones stay quiet', async () => {

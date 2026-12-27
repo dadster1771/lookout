@@ -10,7 +10,8 @@ export function createHttp({ fetchImpl = globalThis.fetch, retries = 2, timeoutM
         const res = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
         if (!res.ok) {
           last = new Error(`HTTP ${res.status} from ${new URL(url).host}`);
-          if (res.status < 500 && res.status !== 429) break;
+          // Asked to slow down: come back tomorrow rather than push.
+          if (res.status < 500 && (res.status !== 429 || +res.headers.get('retry-after') > 5)) break;
           continue;
         }
         return as === 'text' ? await res.text() : await res.json();

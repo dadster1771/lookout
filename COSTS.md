@@ -12,6 +12,7 @@ code talks to a service or package that is not listed here.
 | Google Sheets | Holds subscriptions and store requests | 0 | No |
 | Aritzia product index (algolia.net) | Public search the store's own site uses | 0 | No |
 | Old Navy product feed (gapcanada.ca) | Public feed the store's own site uses | 0 | No |
+| Gap, Banana Republic, Athleta and Knix product feed (gapcanada.ca) | Public feed the store's own site uses | 0 | No |
 | web-push (npm) | Open source library that signs and encrypts notifications | 0 | No |
 | playwright (npm) | Open source, tests only | 0 | No |
 

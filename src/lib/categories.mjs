@@ -26,6 +26,51 @@ const OLDNAVY = {
   'sleepwear and lounge': SL, sleepwear: SL, 'sleepwear bottoms': SL, swimwear: SWIM, 'short-sleeved tees': T, jackets: C, skirts: SK, shorts: SH, shirts: TOP,
   accessories: null, shoes: null, boots: null, beauty: null, 'flip flops': null, 'team sports gear': null, sandals: null, bags: null,
 };
+// Gap Canada files its women's clothing under "womens", "petite" and "body".
+const GAP = {
+  jeans: J, jumpsuits: D, dresses: D, tees: T, shirts: TOP, tops: TOP, pants: P, sweaters: SW, sweatshirts: HO, shorts: SH, skirts: SK, jackets: C, outerwear: C, blazers: B, bras: U, underwear: U,
+  sleepwear: SL, 'sleepwear tops': SL, 'sleepwear bottoms': SL, 'lounge bottoms': SL, 'lounge tops': SL, 'active tops': A, 'active bottoms': A, swimwear: SWIM, socks: null,
+  bags: null, accessories: null, scarves: null, hats: null, 'hair accessories': null, gloves: null, belts: null, shoes: null, jewelry: null, earrings: null, rings: null, bracelets: null, necklaces: null, boots: null, flats: null, sandals: null, sneakers: null, slides: null, heels: null, 'pumps & mules': null, sunglasses: null,
+};
+const YOUNG = /\b(toddler|baby|girls?|boys?|kids?|infant|newborn|teen|maternity|dogs?|pets?)\b/i;
+export function gapType(webProductType = '', name = '') {
+  const m = String(webProductType).trim().toLowerCase().match(/^(?:z )?(womens|petite|body) (?:(?:long-|short-)?sleeve(?:d|less) )?(.+)$/);
+  if (!m || YOUNG.test(name)) return { dept: null, category: undefined };
+  return { dept: 'W', category: Object.hasOwn(GAP, m[2]) ? GAP[m[2]] : undefined };
+}
+
+// Athleta writes "womens tops tank" and "womens swim bikini", so the leading word decides.
+const ATHLETA = [[/^tops? sweatshirt/, HO], [/^tops? (tank|short)/, T], [/^tops?\b/, TOP], [/^bras?\b/, A], [/^(pants|capris)\b/, P], [/^(shorts|skorts)\b/, SH], [/^skirts?\b/, SK], [/^dresses|^jumpsuits?/, D], [/^(jackets|vests|outerwear)\b/, C], [/^sweaters?\b/, SW],
+  [/^swim/, SWIM], [/^sleepwear/, SL], [/^underwear/, U], [/^(socks|hats|bags|gloves|health|shoes|accessor|scar|belts|jewel|equipment|mat|hair)/, null]];
+export function athletaType(webProductType = '', name = '') {
+  const m = String(webProductType).trim().toLowerCase().match(/^womens (.+)$/);
+  if (!m || YOUNG.test(name)) return { dept: null, category: undefined };
+  if (/^(pants|capris)\b/.test(m[1]) && /legging|tight\b/i.test(name)) return { dept: 'W', category: A };
+  return { dept: 'W', category: ATHLETA.find(([re]) => re.test(m[1]))?.[1] };
+}
+
+// Independent shops describe garments in their own words, so the words are matched, most
+// specific first. Anything not recognised as clothing is left out.
+const WORDS = [
+  [null, /\b(gift|shoes?|boots?|sandals?|sneakers?|slippers?|heels?|mules?|loafers?|flats|bags?|totes?|wallets?|jewel|earrings?|necklaces?|rings?|bracelets?|hats?|caps?|beanies?|toques?|scarf|scarves|gloves?|mitt|belts?|sunglasses|eyewear|candles?|hair|accessor|beauty|fragrance|perfume|home|mugs?|bottle|stickers?|keychain|blankets?|towels?|pillow|bedding|swatch|sample|insurance|shipping|donation|warranty|umbrella|keepsake|tape|book|decor|kitchen)/],
+  [U, /\b(underwear|pant(y|ies)|thongs?|briefs?|bikini bottoms? underwear|boyshorts?|bras?|bralettes?|shapewear|lingerie|intimates?|socks?|tights|hosiery|slips?\b(?! dress| skirt))/],
+  [SWIM, /\b(swim|bikini|one-piece swim|rash ?guard|cover-?ups?)/], [SL, /\b(pajama|pyjama|pj|sleep|robe|nightgown|nightdress|lounge)/],
+  [D, /\b(dress(es)?|gown|jumpsuits?|rompers?|playsuits?|overalls?)\b/], [B, /\bblazers?|suit jacket/], [C, /\b(coats?|jackets?|parkas?|puffers?|trench|outerwear|vests?|shackets?|bomber|anorak|raincoat|gilet)\b/],
+  [A, /\b(leggings?|sports? bra|activewear|bike shorts?|active|athletic|yoga)\b/], [HO, /\b(hoodies?|sweatshirts?|crewnecks?|pullover fleece|fleece|half.?zip|quarter.?zip)\b/], [SW, /\b(sweaters?|cardigans?|knitwear|turtlenecks?|pullovers?|knits?)\b/],
+  [J, /\b(jeans?|denim pants?)\b/], [SK, /\bskirts?|skorts?\b/], [SH, /\bshorts?\b(?!.?sleeve)/], [P, /\b(pants?|trousers?|joggers?|sweatpants?|chinos?|culottes?|bottoms?|slacks|capris?)\b/],
+  [T, /\b(t-?shirts?|tees?|tanks?|camis?|camisoles?)\b/], [TOP, /\b(tops?|blouses?|shirts?|bodysuits?|tunics?|corsets?|bustiers?|polos?|halters?|tube|henleys?)\b/],
+];
+export function wordCategory(...texts) {
+  for (const t of texts) {
+    const s = String(t || '').toLowerCase();
+    if (!s) continue;
+    const hit = WORDS.find(([, re]) => re.test(s));
+    if (hit) return hit[0];
+  }
+  return undefined;
+}
+export const notAdultWomen = t => /\b(men|mens|men's|boys?|girls?|kids?|baby|babies|toddlers?|infants?|newborns?|youth|unisex kids|dogs?|pets?|maternity|child(ren)?)\b/i.test(String(t || '').replace(/\bboy ?(friend|shorts?|cut)|baby ?(tee|t-shirt|doll|rib)|girl ?friend/gi, ''));
+
 // Old Navy lists a few toddler and maternity records inside its adult departments, so the
 // department page alone is not a safe filter. The product type must itself say adult.
 export function oldNavyType(webProductType = '', name = '') {

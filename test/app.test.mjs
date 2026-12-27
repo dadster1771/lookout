@@ -8,6 +8,7 @@ import { chromium, devices } from 'playwright';
 import { serve } from './serve.mjs';
 import { startBackend } from './fakes.mjs';
 import { run } from '../src/run.mjs';
+import { files } from '../src/collect.mjs';
 import { api, deliver } from '../src/send.mjs';
 import { algoliaHit, priced, onStyle, stores } from './fixtures/make.mjs';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -29,14 +30,14 @@ before(async () => {
   const world = { aritzia, women: [...wj, ...Array.from({ length: 1800 }, () => onStyle('womens tops', 1, { pct: 20, flag: 'Extra 15% Off $80+' })), ...Array.from({ length: 60 }, () => onStyle('womens tops', 1, { name: 'Clearance Top', pct: 60, priceType: 'M' }))], men: [...mj, ...Array.from({ length: 1700 }, () => onStyle('mens tees', 1, { pct: 0 }))], cids: { 85729: wj, 5199: mj }, deals: { Women: [['50% Off Almost All Jeans', 85729]], Men: [['50% Off Almost All Jeans', 5199]] } };
   data = (await run({ config, state: { stores: {}, outbox: [] }, fetchImpl: stores(world).fetchImpl }));
   backend = await startBackend();
-  site = await serve(root, { '/data/deals.json': JSON.stringify(data.data), '/config.json': JSON.stringify({ api: backend.url, vapidPublicKey: vapid.publicKey }) });
+  site = await serve(root, { ...Object.fromEntries(Object.entries(files(data.data)).map(([k, v]) => ['/data/' + k, JSON.stringify(v)])), '/config.json': JSON.stringify({ api: backend.url, vapidPublicKey: vapid.publicKey }) });
   browser = await chromium.launch({ channel: 'chromium' });
 });
 after(async () => { await browser?.close(); site?.close(); backend?.close(); });
 
 const IPHONE = devices['iPhone 14'].userAgent.replace(/OS \d+_\d+/, 'OS 18_5');
 const keys = (() => { const e = crypto.createECDH('prime256v1'); e.generateKeys(); return { e, auth: crypto.randomBytes(16) }; })();
-async function open({ installed = true, ua, path = '', offlineApi = false } = {}) {
+async function open({ installed = true, ua, path = '#deals', offlineApi = false } = {}) {
   const ctx = await browser.newContext({ ...devices['iPhone 14'], userAgent: ua || IPHONE, permissions: ['notifications'] });
   await ctx.route(/content\.gapinc\.com|assets\.aritzia\.com/, r => r.fulfill({ contentType: 'image/svg+xml', body: PIC(+(r.request().url().match(/(\d{4,5})/)?.[1] || 0)) }));
   await ctx.route(/gapcanada\.ca\/browse|aritzia\.com\/en\/product/, r => r.fulfill({ contentType: 'text/html', body: '<title>product</title>' }));
@@ -48,18 +49,18 @@ async function open({ installed = true, ua, path = '', offlineApi = false } = {}
     PushManager.prototype.getSubscription = async () => (store.v ? make(store.v) : null);
     PushManager.prototype.subscribe = async () => { const e = 'https://web.push.apple.com/' + Math.random().toString(36).slice(2); localStorage.setItem('_sub', e); return make(e); };
   }, { installed, p256dh: keys.e.getPublicKey('base64url'), auth: keys.auth.toString('base64url') });
-  const page = await ctx.newPage(), errors = [];
+  const page = await ctx.newPage(); page.setDefaultTimeout(8000); const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   if (offlineApi) await page.route(backend.url + '**', r => r.abort());
   await page.goto(site.url + path);
-  await page.waitForSelector('.store');
+  await page.waitForSelector('.store, .card, .line, .chip');
   return { ctx, page, errors };
 }
 const shot = (page, name) => (shots ? page.screenshot({ path: `${shots}/${name}.png` }) : null);
-const tabTo = (page, t) => page.tap(`#tabs [data-tab=${t}]`);
+const tabTo = (page, t) => (['stores', 'alerts', 'say', 'sizes'].includes(t) ? page.tap('#tabs [data-tab=you]').then(() => page.tap(`.line.as:has-text("${{ stores: 'Stores', alerts: 'Alerts', say: 'Your say', sizes: 'My sizes' }[t]}")`)) : page.tap(`#tabs [data-tab=${t}]`));
 
 test('deals: loads about 4,000 items, stays quick, and finds a coat in one tap', async () => {
-  assert.ok(data.data.items.length >= 4000, `${data.data.items.length} items`);
+  assert.ok(data.data.items.length >= 6000, `${data.data.items.length} items`);
   const { ctx, page, errors } = await open();
   assert.match(await page.textContent('.stores'), /Up to 60% off.*50% off women's and men's jeans/s);
   await shot(page, 'deals');
@@ -97,18 +98,20 @@ test('deals: discount, person, sort, clearance and store filters', async () => {
   await chip('Include clearance').tap(); await page.waitForSelector('text=Clearance Top');
   await page.locator('.store').nth(1).tap(); assert.equal(await page.locator('.meta', { hasText: 'Aritzia' }).count(), 0); await ctx.close();
 });
-test('every tap opens the right product page', async () => {
-  const { ctx, page } = await open();
-  const ids = new Map(data.data.items.map(i => [i.i, i.u]));
-  for (const c of await page.locator('.card').all()) assert.equal(await c.locator('a').getAttribute('href'), ids.get(await c.getAttribute('data-id')));
-  const first = page.locator('.card').first(), want = await first.locator('a').getAttribute('href');
-  const [opened] = await Promise.all([ctx.waitForEvent('page'), first.locator('a').tap()]); await opened.waitForLoadState(); assert.equal(opened.url(), want); await ctx.close();
+test('every card opens its own item, with photos, colours and sizes, and the button goes to the right product page', async () => {
+  const { ctx, page, errors } = await open(), items = new Map(data.data.items.map(i => [i.i, i]));
+  for (const c of await page.locator('.card').all()) assert.equal(await c.locator('a').getAttribute('href'), '#item=' + encodeURIComponent(await c.getAttribute('data-id')));
+  const card = page.locator('.card').first(), id = await card.getAttribute('data-id'); await card.locator('a').tap();
+  await page.waitForSelector('text=Sizes in stock'); await shot(page, 'item'); const i = items.get(id);
+  assert.equal(await page.textContent('h1.title'), i.n); assert.equal(await page.locator('a.btn').getAttribute('href'), i.u);
+  const [opened] = await Promise.all([ctx.waitForEvent('page'), page.locator('a.btn').tap()]); await opened.waitForLoadState(); assert.equal(opened.url(), i.u); await opened.close();
+  await page.tap('[aria-label=Back]'); await page.waitForSelector('.store'); assert.equal(await page.locator(`[data-id="${id}"]`).count(), 1); assert.deepEqual(errors, []); await ctx.close();
 });
 test('saved: hearts persist, "not for me" hides and can be undone', async () => {
   const { ctx, page } = await open();
   const card = page.locator('.card').first(), id = await card.getAttribute('data-id');
   await card.locator('.save').tap(); await tabTo(page, 'saved'); assert.equal(await page.locator('.card').count(), 1); await shot(page, 'saved');
-  await page.reload(); await page.waitForSelector('.store'); await tabTo(page, 'saved'); assert.equal(await page.locator('.card').getAttribute('data-id'), id);
+  await page.reload(); await page.waitForSelector('.store, .card, .line, .panel'); await tabTo(page, 'saved'); assert.equal(await page.locator('.card').getAttribute('data-id'), id);
   await tabTo(page, 'deals'); await page.locator(`[data-id="${id}"] .no`).tap(); assert.equal(await page.locator(`[data-id="${id}"]`).count(), 0);
   await page.tap('#toast button'); assert.equal(await page.locator(`[data-id="${id}"]`).count(), 1); await ctx.close();
 });
@@ -119,14 +122,14 @@ test('stores: a request reaches the Sheet, and one typed offline sends itself la
   await page.waitForSelector('text=Request sent'); assert.deepEqual([...backend.sheets.requests.rows.at(-1).slice(1)], ['Lego', 'a new flower set', 'new']);
   await page.route(backend.url + '**', r => r.abort());
   await page.fill('[name=store]', 'Sephora'); await page.fill('[name=want]', '30% off'); await page.tap('text=Send request'); await page.waitForSelector('text=Waiting to send');
-  await page.unroute(backend.url + '**'); await page.reload(); await page.waitForSelector('.store');
+  await page.unroute(backend.url + '**'); await page.reload(); await page.waitForSelector('.store, .card, .line, .panel');
   for (let i = 0; i < 40 && backend.sheets.requests.rows.at(-1)[1] !== 'Sephora'; i++) await page.waitForTimeout(100);
   assert.equal(backend.sheets.requests.rows.at(-1)[1], 'Sephora'); await ctx.close();
 });
 test('install guide shows in Safari, and an old iPhone is told plainly', async () => {
-  let { ctx, page } = await open({ installed: false }); await tabTo(page, 'settings');
+  let { ctx, page } = await open({ installed: false }); await tabTo(page, 'alerts');
   assert.match(await page.textContent('main'), /Put Lookout on your Home Screen.*Add to Home Screen/s); assert.equal(await page.locator('text=Turn on alerts').count(), 0); await shot(page, 'install'); await ctx.close();
-  ({ ctx, page } = await open({ ua: devices['iPhone 14'].userAgent.replace(/OS \d+_\d+/, 'OS 15_6') })); await tabTo(page, 'settings'); assert.match(await page.textContent('main'), /needs iOS 16\.4|need iOS 16\.4/); await ctx.close();
+  ({ ctx, page } = await open({ ua: devices['iPhone 14'].userAgent.replace(/OS \d+_\d+/, 'OS 15_6') })); await tabTo(page, 'alerts'); assert.match(await page.textContent('main'), /needs iOS 16\.4|need iOS 16\.4/); await ctx.close();
 });
 
 const list = async () => (await api(backend.url, backend.secret, { action: 'list' })).subs;
@@ -146,7 +149,7 @@ test('alerts end to end: on, hello, a real encrypted alert on screen, tap, mute,
   };
   const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => [n.title, n.body, n.data?.url]));
 
-  await tabTo(page, 'settings'); await page.tap('text=Turn on alerts'); await page.waitForSelector('text=Alerts are on'); await shot(page, 'alerts-on');
+  await tabTo(page, 'alerts'); await page.tap('text=Turn on alerts'); await page.waitForSelector('text=Alerts are on'); await shot(page, 'alerts-on');
   assert.equal((await list()).length, 1); await page.waitForTimeout(200); assert.deepEqual((await shown()).map(n => n[0]), ['Alerts are on']);
   assert.equal(await push([{ id: 'hello', title: 'You\'re all set', body: 'x' }]), 1); assert.ok((await shown()).some(n => n[0] === 'You\'re all set')); assert.ok(!(await list())[0].confirmedAt);
   assert.ok((await list())[0].welcomedAt);
@@ -159,32 +162,60 @@ test('alerts end to end: on, hello, a real encrypted alert on screen, tap, mute,
   await page.goto(seen.find(n => /Old Navy/.test(n[0]))[2]); await page.waitForSelector('.store[aria-pressed=true]'); assert.match(await page.textContent('.store[aria-pressed=true]'), /Old Navy/);
   await page.goto(site.url + '?open=hello'); await page.waitForSelector('.store'); await page.waitForTimeout(300); assert.ok((await list())[0].confirmedAt, 'tapping the hello proves it arrived');
 
-  await tabTo(page, 'settings'); await page.tap('[aria-label="Aritzia alerts"]'); await page.waitForTimeout(200); assert.deepEqual((await list())[0].muted, ['aritzia']);
+  await tabTo(page, 'alerts'); await page.tap('[aria-label="Aritzia alerts"]'); await page.waitForTimeout(200); assert.deepEqual((await list())[0].muted, ['aritzia']);
   assert.equal(await push(news.map(n => ({ ...n, id: n.id + 'b' }))), 1);
   await page.tap('text=At most once a week'); await page.waitForTimeout(200); assert.equal(await push(news.map(n => ({ ...n, id: n.id + 'c' }))), 0);
 
   // A dropped subscription is put back on launch, without leaving a ghost behind.
-  await page.evaluate(() => localStorage.removeItem('_sub')); await page.reload(); await page.waitForSelector('.store'); await page.waitForTimeout(400); assert.equal((await list()).length, 1); assert.deepEqual((await list())[0].muted, ['aritzia']);
+  await page.evaluate(() => localStorage.removeItem('_sub')); await page.reload(); await page.waitForSelector('.store, .card, .line, .panel'); await page.waitForTimeout(400); assert.equal((await list()).length, 1); assert.deepEqual((await list())[0].muted, ['aritzia']);
 
   // Off works at once, even if the server cannot be reached and a push is already on its way.
   await page.route(backend.url + '**', r => r.abort());
   await page.evaluate(async () => { for (const n of await (await navigator.serviceWorker.ready).getNotifications()) n.close(); });
-  await tabTo(page, 'settings'); await page.tap('text=Turn off all alerts'); await page.waitForSelector('text=Alerts are off');
+  await tabTo(page, 'alerts'); await page.tap('text=Turn off all alerts'); await page.waitForSelector('text=Alerts are off');
   assert.equal(await page.evaluate(() => localStorage.getItem('_sub')), null);
   await cdp.send('ServiceWorker.deliverPushMessage', { origin: site.url.slice(0, -1), registrationId: reg, data: JSON.stringify({ notification: { title: 'late', tag: 'oldnavy' } }) }); await page.waitForTimeout(300);
   assert.deepEqual(await shown(), []);
-  await page.unroute(backend.url + '**'); await page.reload(); await page.waitForSelector('.store'); await page.waitForTimeout(400); assert.equal((await list()).length, 0);
+  await page.unroute(backend.url + '**'); await page.reload(); await page.waitForSelector('.store, .card, .line, .panel'); await page.waitForTimeout(400); assert.equal((await list()).length, 0);
   assert.deepEqual(errors, []); await ctx.close();
 });
 test('offline: still opens and shows the last build', async () => {
-  const { ctx, page } = await open(); await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await page.waitForSelector('.store');
+  const { ctx, page } = await open(); await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await page.waitForSelector('.store, .card, .line, .panel');
   site.state.down = true;
   try { await page.reload(); await page.waitForSelector('.card'); assert.match(await page.textContent('.stores'), /Aritzia/); } finally { site.state.down = false; }
   await ctx.close();
 });
 test('a failed store says so instead of pretending', async () => {
-  const keep = site.state.overrides['/data/deals.json'], d = structuredClone(data.data); d.stores.oldnavy.ok = false; site.state.overrides['/data/deals.json'] = JSON.stringify(d);
-  try { const { ctx, page } = await open(); assert.match(await page.textContent('.stores'), /Couldn't check today/); await ctx.close(); } finally { site.state.overrides['/data/deals.json'] = keep; }
+  const keep = site.state.overrides['/data/index.json'], d = structuredClone(files(data.data)['index.json']); d.stores.oldnavy.ok = false; site.state.overrides['/data/index.json'] = JSON.stringify(d);
+  try { const { ctx, page } = await open(); assert.match(await page.textContent('.stores'), /Couldn't check today/); await ctx.close(); } finally { site.state.overrides['/data/index.json'] = keep; }
+});
+test('shop: search, filters, sizes and a price limit work together', async () => {
+  const { ctx, page, errors } = await open({ path: '#sizes' });
+  await page.locator('.chip', { hasText: /^M$/ }).tap(); await tabTo(page, 'shop'); await page.waitForSelector('.tile');
+  await page.fill('.search input', 'satin dress under $100'); await page.waitForSelector('.grid .card');
+  for (const n of await page.locator('.grid .name').allTextContents()) assert.equal(n, 'Satin Slip Dress');
+  for (const p of await page.locator('.grid .price').allTextContents()) assert.ok(+p.match(/\$([\d.]+)/)[1] <= 100);
+  await page.fill('.search input', ''); await page.tap('[aria-label=Filters]'); await page.tap('dialog >> text=Only my sizes'); await page.tap('dialog >> text=Jeans'); await page.tap('dialog .btn'); await page.waitForSelector('.empty'); // these jeans state no size
+  await page.tap('[aria-label="Remove My sizes"]'); await page.waitForSelector('.grid .card'); await page.tap('[aria-label="Remove Jeans"]'); await page.waitForSelector('.tile');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+test('for you: the quiz teaches it, picks follow, looks and lists are kept', async () => {
+  const { ctx, page, errors } = await open({ path: '#home' });
+  await page.tap('text=Start'); await page.waitForSelector('.mosaic'); for (const k of [0, 1, 2]) await page.locator('.mosaic button').nth(k).tap();
+  await page.tap('text=Next (3 picked)'); await page.tap('.sticky .btn'); await page.tap('[aria-label=Green]'); await page.tap('.sticky .btn'); await page.tap('text=About $60'); await page.tap('text=See my picks');
+  await page.waitForSelector('.grid .why'); await tabTo(page, 'home'); await page.waitForSelector('text=Picked for you'); await page.tap('text=Save look'); await tabTo(page, 'saved'); await page.tap('text=Looks'); assert.ok(await page.locator('.trio .card').count() >= 2);
+  await tabTo(page, 'deals'); await page.locator('.card a').first().tap(); await page.locator('.pair .btn').first().tap(); await page.fill('dialog input', 'Vacation'); await page.tap('dialog .inline .btn'); await page.tap('dialog >> text=Done');
+  await tabTo(page, 'saved'); await page.tap('.chip:has-text("Vacation")'); assert.equal(await page.locator('.card').count(), 1); assert.deepEqual(errors, []); await ctx.close();
+});
+test('saved things that got cheaper say so', async () => {
+  const { ctx, page } = await open(); const i = data.data.items[5];
+  await page.evaluate(i => localStorage.setItem('saved', JSON.stringify({ [i.i]: { ...i, at: 1, was: i.p + 20 } })), i); await page.goto('about:blank'); await page.goto(site.url + '#saved');
+  await page.waitForSelector('text=$20 less than when you saved it'); await tabTo(page, 'home'); await page.waitForSelector('text=Price drops on your saves'); await ctx.close();
+});
+test('your say reaches the Sheet, and so does a store vote', async () => {
+  const { ctx, page } = await open(); await tabTo(page, 'say'); await page.tap('text=I wish'); await page.fill('[name=say]', '=more shoes'); await page.tap('.panel .btn'); await page.waitForSelector('text=Thank you');
+  assert.deepEqual([...backend.sheets['your say'].rows.at(-1).slice(1)].map(x => x.replace("'", '')), ['wish', '=more shoes']);
+  await tabTo(page, 'stores'); await page.tap('text=Simons'); await page.waitForSelector('text=Simons, asked'); assert.equal(backend.sheets.requests.rows.at(-1)[1], 'Simons'); await ctx.close();
 });
 test('installable: standalone manifest, icons, Apple tags', async () => {
   const m = JSON.parse(await readFile(root + '/manifest.webmanifest')), html = await readFile(root + '/index.html', 'utf8');

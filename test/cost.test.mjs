@@ -14,7 +14,7 @@ test('no unknown service, no model call, no larger paid runner', async () => {
   for (const f of [...await files('src'), ...await files('.github'), ...await files('backend')]) {
     const t = await readFile(f, 'utf8');
     assert.doesNotMatch(t, /anthropic|openai|api\.claude|gemini|scraperapi|brightdata|twilio|onesignal/i, f);
-    for (const [, h] of t.matchAll(/https:\/\/([a-z0-9.-]+\.[a-z]{2,})/g)) assert.match(h, /(aritzia\.com|algolia\.net|gapcanada\.ca|gapinc\.com|docs\.google\.com|googleapis\.com|example\.com|github\.com|script\.google\.com|github\.io)$/, `${f}: ${h}`);
+    for (const [, h] of t.matchAll(/https:\/\/([a-z0-9.-]+\.[a-z]{2,})/g)) assert.match(h, /(aritzia\.com|cdn\.shopify\.com|algolia\.net|gapcanada\.ca|gapinc\.com|knix\.ca|docs\.google\.com|googleapis\.com|example\.com|github\.com|script\.google\.com|github\.io)$/, `${f}: ${h}`);
     for (const [, r] of t.matchAll(/runs-on: (.+)/g)) assert.equal(r.trim(), 'ubuntu-latest');
   }
 });

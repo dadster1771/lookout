@@ -31,6 +31,8 @@ jobs:
         id: collect
         if: steps.due.outputs.run == 'true'
         continue-on-error: true
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: node src/collect.mjs
       - uses: actions/upload-pages-artifact@v3
         if: steps.due.outputs.run == 'true'
@@ -57,7 +59,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state site/data
+          git add state
           git commit -qm "Daily check" || exit 0
           for i in 1 2 3; do git push -q && exit 0; git pull -q --rebase; done; exit 1
       - name: Report problems

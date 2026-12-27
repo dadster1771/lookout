@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stack, parseOffer, checkedPct } from '../src/lib/offers.mjs';
-import { oldNavyType } from '../src/lib/categories.mjs';
-import { announced } from '../src/adapters/oldnavy.mjs';
+import { oldNavyType, wordCategory, notAdultWomen } from '../src/lib/categories.mjs';
+import { announced } from '../src/adapters/gapinc.mjs';
 import { decide } from '../src/state.mjs';
 import { wants, allowedEndpoint } from '../src/send.mjs';
+import { sizeTokens, sortSizes, family } from '../src/lib/facts.mjs';
 import { menu } from './fixtures/make.mjs';
 
 test('50% plus an extra 20% is 60%, not 70%', () => { assert.equal(stack(50, 20), 60); assert.equal(stack(50, 15), 57); });
@@ -55,4 +56,15 @@ test('who gets a message', () => {
   assert.equal(wants({}, m, now), true); assert.equal(wants({ muted: ['aritzia'] }, m, now), false); assert.equal(wants({ sent: ['x'] }, m, now), false);
   assert.equal(wants({ freq: 'weekly', lastSentAt: '2027-01-08' }, m, now), false); assert.equal(wants({ freq: 'weekly', lastSentAt: '2027-01-02' }, m, now), true);
   assert.equal(allowedEndpoint('https://web.push.apple.com/abc'), true); assert.equal(allowedEndpoint('https://push.apple.com.evil.test/'), false); assert.equal(allowedEndpoint('http://web.push.apple.com/'), false);
+});
+test('sizes and colours mean the same thing whichever store they came from', () => {
+  assert.deepEqual(['2XS', 'Small', '8:M', '0/25', 'US 4', 'XS/S', 'One Size', '37 EU', '00:XXS/XS'].map(sizeTokens), [['XXS'], ['S'], ['8', 'M'], ['0', '25'], ['4'], ['XS', 'S'], ['One size'], [], ['00', 'XXS', 'XS']]);
+  assert.deepEqual(sortSizes(['8', 'M', 'XS', '00']), ['XS', 'M', '00', '8']);
+  assert.deepEqual([family('CACAO NIB BROWN'), family('Dark Wash'), family('x', 'Tan'), family('Zzz')], ['Brown', 'Blue', 'Beige', null]);
+});
+test('garment words: clothing is recognised, everything else is left out', () => {
+  const t = { 'Midi Skirts': 'Skirts', 'Cami Dress': 'Dresses', 'Straight Leg Jeans': 'Jeans', 'Short Sleeve Shirt': 'Tops', 'Wool Coat': 'Coats & Jackets', 'Yoga Leggings': 'Activewear', Sweatpants: 'Pants', 'Sports Bra': 'Underwear & Socks', 'Leather Belt': null, 'Gift Card': null, Mystery: undefined };
+  for (const [k, v] of Object.entries(t)) assert.equal(wordCategory(k), v, k);
+  for (const x of ["Men's Tee", 'Girls Dress', 'Baby Romper', 'Dog Hoodie']) assert.equal(notAdultWomen(x), true, x);
+  for (const x of ['Boyfriend Jeans', 'Baby Tee', "Women's Tee", 'Boy Short']) assert.equal(notAdultWomen(x), false, x);
 });
