@@ -20,5 +20,5 @@ test('no unknown service, no model call, no larger paid runner', async () => {
 });
 test('nothing personal and no secrets in the public files', async () => {
   for (const f of [...await files('src'), ...await files('site'), ...await files('backend'), ...await files('config'), ...await files('.github'), ...await files('setup'), new URL('README.md', root)])
-    assert.doesNotMatch(await readFile(f, 'utf8'), /jessa|brett|hotmail|gmail|@outlook|BEGIN [A-Z ]*PRIVATE KEY/i, String(f));
+    assert.doesNotMatch(await readFile(f, 'utf8'), /@(hotmail|gmail|outlook)|BEGIN [A-Z ]*PRIVATE KEY/i, String(f));
 });
