@@ -186,7 +186,7 @@ test('offline: still opens and shows the last build', async () => {
   await ctx.close();
 });
 test('a failed store says so instead of pretending', async () => {
-  const keep = site.state.overrides['/data/index.json'], d = structuredClone(files(data.data)['index.json']); d.stores.oldnavy.ok = false; site.state.overrides['/data/index.json'] = JSON.stringify(d);
+  const keep = site.state.overrides['/data/index.json'], d = structuredClone(files(data.data)['index.json']); Object.assign(d.stores.oldnavy, { ok: false, checkedAt: new Date(Date.now() - 864e5).toISOString() }); site.state.overrides['/data/index.json'] = JSON.stringify(d);
   try { const { ctx, page } = await open(); assert.match(await page.textContent('.stores'), /Couldn't check today/); await ctx.close(); } finally { site.state.overrides['/data/index.json'] = keep; }
 });
 test('shop: search, filters, sizes and a price limit work together', async () => {

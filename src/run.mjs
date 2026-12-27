@@ -43,36 +43,46 @@ export function cards(watch, list, { before = null, today = '' } = {}) {
 const days = (a, b) => (new Date(b) - new Date(a)) / 864e5;
 const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== 0 && v !== '' && !(Array.isArray(v) && !v.length)).concat([['d', o.d], ['p', o.p]]));
 
-export async function run({ config, previous, state, now = new Date(), fetchImpl, only } = {}) {
+export async function run({ config, previous, state, now = new Date(), fetchImpl, only, full = false } = {}) {
   const today = now.toISOString().slice(0, 10), started = Date.now();
-  const http = createHttp({ fetchImpl, ...(fetchImpl ? { wait: 1 } : {}) });
+  const http = createHttp({ fetchImpl, pace: { 'api.gapcanada.ca': fetchImpl ? 0 : 600 }, ...(fetchImpl ? { wait: 1 } : {}) });
   const nextState = structuredClone(state), outbox = [...(state.outbox || [])], stores = {}, items = [], more = {}, failures = [], log = [];
   const watches = config.watches.filter(w => !only || only.includes(w.id));
 
+  // A store read in the last 10 hours is not asked again, so publishing a change or retrying one store costs the others nothing.
+  const recent = w => !full && previous?.stores?.[w.id]?.checkedAt && now - new Date(previous.stores[w.id].checkedAt) < 10 * 36e5;
+  const known = watch => {
+    const old = previous?.stores?.[watch.id]; if (!old) return null;
+    const sizes = new Map(), occasions = new Map();
+    for (const i of previous.items) if (i.s === watch.id) for (const row of previous.more?.[i.i] || []) { sizes.set(row[6], row[5]); occasions.set(row[6], i.o || ''); }
+    return { sizesAt: old.sizesAt, of: v => (sizes.has(v.url) ? { sizes: sizes.get(v.url), occasions: occasions.get(v.url) } : null) };
+  };
   const results = await Promise.all(watches.map(async watch => {
+    if (recent(watch)) return { watch, reuse: true };
     try {
-      const snap = await adapters[watch.adapter].collect({ http, watch, scope: watch.scope, now });
+      const snap = await adapters[watch.adapter].collect({ http, watch, scope: watch.scope, now, known: known(watch) });
       return { watch, snap, ...rules[watch.rule.type](watch.rule, snap) };
     } catch (error) { return { watch, error }; }
   }));
 
-  for (const { watch, snap, headline, error } of results) {
+  for (const { watch, snap, headline, error, reuse } of results) {
     const about = { name: watch.name, scope: watch.scopeText, threshold: watch.rule.threshold, mode: watch.rule.mode, ...(watch.browse ? { browse: 1 } : {}), ...(watch.about ? { about: watch.about } : {}), site: watch.site };
     if (error && watch.optional && !previous?.stores?.[watch.id]) { log.push({ store: watch.id, skipped: error.message }); continue; } // never promised, so nothing is missing
-    if (error) {
+    if (error || reuse) {
       // Say so honestly, keep the last real reading with its own date, and leave the memory alone.
       const old = previous?.stores?.[watch.id];
-      stores[watch.id] = { ...about, headline: old?.headline || null, note: old?.note || null, checkedAt: old?.checkedAt || null, ok: false };
+      stores[watch.id] = { ...about, headline: old?.headline || null, note: old?.note || null, ...(old?.count ? { count: old.count } : {}), checkedAt: old?.checkedAt || null, ...(old?.sizesAt ? { sizesAt: old.sizesAt } : {}), ok: !!reuse };
       items.push(...(previous?.items || []).filter(i => i.s === watch.id));
       for (const [id, v] of Object.entries(previous?.more || {})) if (id.startsWith(watch.id + ':')) more[id] = v;
+      if (reuse) { log.push({ store: watch.id, kept: old.checkedAt }); continue; }
       failures.push(`${watch.name}: ${error.message}`);
       continue;
     }
-    const known = (previous?.items || []).filter(i => i.s === watch.id);
-    const built = cards(watch, snap.variants.map(v => ({ ...v, eff: effective(v.pct, v.extra) })), { before: known.length ? new Map(known.map(i => [i.i, i])) : null, today });
+    const before = (previous?.items || []).filter(i => i.s === watch.id);
+    const built = cards(watch, snap.variants.map(v => ({ ...v, eff: effective(v.pct, v.extra) })), { before: before.length ? new Map(before.map(i => [i.i, i])) : null, today });
     const list = built.items.filter(i => i.q);
     items.push(...built.items); Object.assign(more, built.more);
-    stores[watch.id] = { ...about, headline: headlineText(watch, headline), note: snap.notes[0] || null, count: built.items.length, checkedAt: now.toISOString(), ok: true };
+    stores[watch.id] = { ...about, headline: headlineText(watch, headline), note: snap.notes[0] || null, count: built.items.length, checkedAt: now.toISOString(), ...(snap.sizesAt ? { sizesAt: snap.sizesAt } : {}), ok: true };
     log.push({ store: watch.id, headline: headline ? { depth: headline.depth, level: headline.level } : null, styles: built.items.length, deals: list.length, listed: snap.listedTotal, warnings: snap.warnings });
     if (watch.browse) continue; // in the shop, but it never sends a sale alert
     const { state: s, event } = decide(state.stores?.[watch.id], headline, today, config.settleDays);

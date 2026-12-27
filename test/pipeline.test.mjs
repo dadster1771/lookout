@@ -132,3 +132,22 @@ test('efficiency: requests per run stay small and no model is involved', async (
   assert.ok(r.metrics.requests <= 34, `${r.metrics.requests} requests`); assert.equal(r.metrics.tokens, 0);
   assert.ok(s.calls.every(u => /algolia\.net|gapcanada\.ca|knix\.ca/.test(new URL(u).host)));
 });
+
+test('a store read in the last hours is not asked again, unless a full read is wanted', async () => {
+  const one = await go(base), again = { config, state: one.state, previous: one.data, now: new Date(Date.UTC(2027, 0, 1, 16)) }, s = stores(base);
+  const two = await run({ ...again, fetchImpl: s.fetchImpl });
+  assert.equal(s.calls.filter(u => !/knix/.test(u)).length, 0); assert.deepEqual(two.failures, []); assert.equal(two.data.items.length, one.data.items.length); assert.deepEqual(two.data.more, one.data.more);
+  assert.ok(Object.values(two.data.stores).every(x => x.ok && x.checkedAt === one.data.builtAt)); assert.deepEqual(two.state.outbox, one.state.outbox);
+  const full = stores(base); await run({ ...again, full: true, fetchImpl: full.fetchImpl }); assert.ok(full.calls.length > 10);
+});
+test('a store that says no is asked once and left alone, and its last reading stays with its own date', async () => {
+  const one = await go(base), s = stores(base), asked = [];
+  const two = await run({ config, state: one.state, previous: one.data, now: new Date(Date.UTC(2027, 0, 2, 14)), fetchImpl: async (u, o) => { if (/api\.gapcanada/.test(u)) { asked.push(u); return new Response('', { status: 403 }); } return s.fetchImpl(u, o); } });
+  assert.equal(asked.length, 1); assert.equal(two.failures.length, 4); assert.equal(two.data.stores.gap.ok, false); assert.equal(two.data.stores.gap.checkedAt, one.data.builtAt); assert.equal(two.data.stores.aritzia.ok, true);
+});
+test('sizes are kept between size days, never lost when the extras fail', async () => {
+  const world = { ...base, gap: many('womens tops', 30, { pct: 0 }).map(x => ({ ...x, sizes: ['1|3|1|17'] })) };
+  const one = await go(world), z = r => every(r, 'gap').map(i => i.z?.join()).join(' ');
+  assert.match(z(one), /\w/); const counts = [];
+  for (const day of [2, 3]) { const two = await go(world, one.state, day, { previous: one.data }); counts.push(two.metrics.requests); assert.equal(z(two), z(one)); assert.ok(two.data.stores.gap.sizesAt); }
+});

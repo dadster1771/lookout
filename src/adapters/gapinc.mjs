@@ -14,16 +14,16 @@ const OCC = { p: /^(party|party & date night|date night|dressy)$/i, w: /^(work|w
 
 const pool = async (jobs, width = 5) => { const out = []; let at = 0; await Promise.all(Array.from({ length: width }, async () => { while (at < jobs.length) { const k = at++; out[k] = await jobs[k](); } })); return out; };
 
-async function listing(http, shop, cid, extra = '', lenient) {
+async function listing(http, shop, cid, extra = '', later) {
   const get = async p => {
-    const page = await http.json(`${API}&brand=${shop.brand}&cid=${cid}${extra}&pageNumber=${p}`);
+    const page = await http.json(`${API}&brand=${shop.brand}&cid=${cid}${extra}&pageNumber=${p}`, { later });
     if (!page.pagination || !Array.isArray(page.products)) throw new Error(`${shop.name}: unexpected answer shape`);
     return page;
   };
   const first = await get(0), total = +first.pagination.pageNumberTotal || 1;
   const pages = [first, ...await pool(Array.from({ length: total - 1 }, (_, i) => () => get(i + 1)))];
   const listed = pages.flatMap(p => (p.categories || []).flatMap(c => c.ccList || [])).length;
-  if (!lenient && +first.totalColors > 0 && listed < +first.totalColors * 0.95) throw new Error(`${shop.name}: only read ${listed} of ${first.totalColors}`);
+  if (!later && +first.totalColors > 0 && listed < +first.totalColors * 0.95) throw new Error(`${shop.name}: only read ${listed} of ${first.totalColors}`);
   return pages;
 }
 
@@ -44,7 +44,13 @@ const ids = pages => pages.flatMap(p => (p.categories || []).flatMap(c => (c.ccL
 
 export const adapter = key => ({ collect: options => collect({ ...options, shop: SHOPS[key] }) });
 
-export async function collect({ http, scope, shop }) {
+// Asking size by size is most of the work, so each shop does it every second day and keeps yesterday's answer in between.
+const sizeDay = (shop, now, last) => !last || now - new Date(last) > 60 * 36e5 || (Math.floor(now / 864e5) + Object.values(SHOPS).indexOf(shop)) % 2 === 0;
+
+export async function collect({ http, scope, shop, now = new Date(), known = null }) {
+  let sizesAt = known?.sizesAt || null;
+  const askSizes = sizeDay(shop, now, sizesAt);
+  let fresh = false;
   const warnings = [], seen = new Map(), sizes = new Map(), occasions = new Map();
   for (const d of scope.depts) {
     const { cid, nav, id } = shop.depts[d], here = `&department=${id}`;
@@ -59,11 +65,15 @@ export async function collect({ http, scope, shop }) {
     const jobs = sizeQuestions(pages[0].facets).map(q => () => ask(`&size=${encodeURIComponent(q.paths.join())}`, x => q.tokens.forEach(t => add(sizes, x, t))));
     const list = pages[0].facets?.find(f => f.name === 'occasion')?.options || [];
     for (const [k, re] of Object.entries(OCC)) { const o = list.filter(o => re.test(o.localeName)).map(o => o.name); if (o.length) jobs.push(() => ask(`&occasion=${encodeURIComponent(o.join())}`, x => add(occasions, x, k))); }
-    const missed = (await pool(jobs, 3)).reduce((a, b) => a + b, 0);
+    const missed = askSizes ? (await pool(jobs, 3)).reduce((a, b) => a + b, 0) : 0;
+    if (askSizes && !missed) { sizesAt = now.toISOString(); fresh = true; }
     if (missed) warnings.push(`${missed} size or occasion lists could not be read`);
   }
   const variants = [...seen.values()];
-  for (const v of variants) { v.sizes = [...(sizes.get(v.id) || [])]; v.occasions = [...(occasions.get(v.id) || [])].join(''); }
+  for (const v of variants) {
+    const old = fresh ? null : known?.of(v);
+    v.sizes = old ? old.sizes : [...(sizes.get(v.id) || [])]; v.occasions = old ? old.occasions : [...(occasions.get(v.id) || [])].join('');
+  }
   let promos = [];
   try {
     promos = announced(await http.text(shop.site + '/'), scope, shop);
@@ -72,7 +82,7 @@ export async function collect({ http, scope, shop }) {
   const counts = {};
   for (const v of variants) if (v.condition) counts[v.condition] = (counts[v.condition] || 0) + 1;
   const notes = Object.entries(counts).filter(([, n]) => n >= variants.length * 0.1).sort((a, b) => b[1] - a[1]).slice(0, 1).map(x => x[0]);
-  return { variants, listedTotal: variants.length, promos, notes, warnings: [...new Set(warnings)] };
+  return { variants, listedTotal: variants.length, promos, notes, sizesAt, warnings: [...new Set(warnings)] };
 }
 
 const picture = (path, w = 400) => `https://content.gapinc.com/b/${path.replace(/^\/?webcontent\//, '')}?width=${w}`;

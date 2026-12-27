@@ -41,12 +41,12 @@ if (import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]
   const f = { config: `${root}/config/watches.json`, data: `${root}/site/data`, state: `${root}/state/state.json`, runs: `${root}/state/runs.json` };
   let previous = null;
   try { previous = await published(process.env.SITE_URL); } catch (e) { console.error(`::warning::Yesterday's catalogue could not be read back: ${e.message}`); }
-  const out = await run({ config: await read(f.config), previous, state: await read(f.state, { stores: {}, outbox: [] }) });
+  const out = await run({ full: process.env.FULL === 'true', config: await read(f.config), previous, state: await read(f.state, { stores: {}, outbox: [] }) });
   await rm(f.data, { recursive: true, force: true });
   for (const [name, body] of Object.entries(files(out.data))) await write(`${f.data}/${name}`, body);
   await write(f.state, out.state);
   const runs = await read(f.runs, []);
-  await write(f.runs, [...runs, out.metrics].slice(-120));
+  if (out.metrics.requests) await write(f.runs, [...runs, out.metrics].slice(-120)); // a publish that asked nobody is not a check
   // Efficiency is checked every day, not once: say so if a run needs clearly more than usual.
   const usual = k => { const v = runs.filter(r => r.ok).slice(-14).map(r => r[k]).sort((a, b) => a - b); return v[v.length >> 1]; };
   if (runs.length >= 5) for (const [k, slack] of [['requests', 5], ['seconds', 30]]) if (out.metrics[k] > usual(k) * 1.5 + slack) console.error(`::warning::This run took ${out.metrics[k]} ${k}, usually ${usual(k)}`);

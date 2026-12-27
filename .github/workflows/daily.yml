@@ -6,6 +6,8 @@ on:
     - cron: '41 17 * * *'
     - cron: '11 21 * * *'
   workflow_dispatch:
+    inputs:
+      full: { type: boolean, default: false, description: 'Read every store again, even ones read in the last 10 hours' }
 concurrency: { group: lookout, cancel-in-progress: false }
 permissions: { contents: write, pages: write, id-token: write }
 jobs:
@@ -32,6 +34,7 @@ jobs:
         if: steps.due.outputs.run == 'true'
         continue-on-error: true
         env:
+          FULL: ${{ inputs.full }}
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: node src/collect.mjs
       - uses: actions/upload-pages-artifact@v3

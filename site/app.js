@@ -322,6 +322,7 @@ function filterSheet(done) {
 }
 
 /* ---------- one item ---------- */
+const sizesOld = id => { const s = data?.stores[id], d = s?.sizesAt && new Date(s.sizesAt); return d && Date.now() - d > 20 * 36e5 ? d.toLocaleDateString('en-CA', { month: 'long', day: 'numeric' }) : null; };
 function itemView({ id }) {
   if (!data) return loadingView();
   const i = byId.get(id) || saved[id];
@@ -342,7 +343,7 @@ function itemView({ id }) {
         i.y && !lowest ? el('p', { className: 'good' }, `Was ${money(i.y[0])} a few days ago`) : null, !listed ? el('p', { className: 'soft' }, 'The store no longer lists this one.') : null,
         i.v && i.vc >= 5 ? el('p', { className: 'soft' }, `Rated ${i.v} out of 5 by ${plural(i.vc, 'shopper')}`) : null,
         colours.length > 1 && el('div', {}, el('h3', {}, 'Colour ', el('span', {}, c.name)), el('div', { className: 'wrap thumbs' }, colours.map((x, k) => el('button', { className: 'thumb', 'aria-label': x.name || `Colour ${k + 1}`, 'aria-pressed': String(k === at), onclick: () => { at = k; draw(); } }, photo(x.imgs[0]))))),
-        c.sizes ? el('div', {}, el('h3', {}, 'Sizes in stock'), c.sizes.length ? el('div', { className: 'wrap' }, c.sizes.map(s => el('span', { className: 'size' + (mine.includes(s) ? ' mine' : '') }, s))) : el('p', { className: 'soft' }, 'The store doesn\'t share this. Check its page.'),
+        c.sizes ? el('div', {}, el('h3', {}, 'Sizes in stock ', sizesOld(i.s) ? el('span', {}, `as of ${sizesOld(i.s)}`) : null), c.sizes.length ? el('div', { className: 'wrap' }, c.sizes.map(s => el('span', { className: 'size' + (mine.includes(s) ? ' mine' : '') }, s))) : el('p', { className: 'soft' }, 'The store doesn\'t share this. Check its page.'),
           me.sizes.length && c.sizes.length ? el('p', { className: mine.length ? 'good' : 'soft', style: 'margin-top:8px' }, mine.length ? `Your size is in stock: ${mine.join(', ')}` : 'None of your saved sizes in this colour') : !me.sizes.length ? el('button', { className: 'link', onclick: () => go('sizes') }, 'Save my sizes') : null) : null,
         el('a', { className: 'btn', href: c.url, target: '_blank', rel: 'noopener noreferrer' }, `Shop at ${storeName(i.s)}`),
         el('div', { className: 'pair' }, el('button', { className: 'btn quiet', onclick: () => { if (ON.lists) return listSheet(i, draw); setSaved(i, !saved[i.i]); draw(); } }, icon('heart'), saved[i.i] ? 'Saved' : 'Save'),
@@ -386,7 +387,7 @@ function dealsView() {
     !alerts.on && el('div', { className: 'banner' }, el('span', {}, 'Get told when a real sale starts.'), el('button', { className: 'link', onclick: () => go('alerts') }, 'Turn on')),
     el('div', { className: 'stores' }, storeEntries().filter(([id]) => !me.hiddenStores.includes(id)).map(([id, s]) => el('button', { className: 'store', 'aria-pressed': String(f.store === id), onclick: () => setFilter({ store: f.store === id ? null : id }) },
       el('b', {}, s.name), el('strong', {}, s.headline || 'Nothing big on'), s.note && el('small', {}, s.note),
-      el('small', { className: s.ok ? '' : 'late' }, s.ok ? ago(s.checkedAt) : `Couldn't check today. Last ${ago(s.checkedAt)}`)))),
+      el('small', { className: s.ok ? '' : 'late' }, s.ok || Date.now() - new Date(s.checkedAt) < 10 * 36e5 ? ago(s.checkedAt) : `Couldn't check today. Last ${ago(s.checkedAt)}`)))),
     el('div', { className: 'filters' },
       el('div', { className: 'chips', 'aria-label': 'Category' }, chip('All', !f.cat, () => setFilter({ cat: null })), cats.map(c => chip(c, f.cat === c, () => setFilter({ cat: f.cat === c ? null : c })))),
       el('div', { className: 'chips', 'aria-label': 'Discount and more' }, me.sizes.length ? chip('My sizes', f.mine, () => setFilter({ mine: !f.mine })) : null, [0, 30, 40, 50, 60, 70].map(m => chip(m ? `${m}%+` : 'Any % off', f.min === m, () => setFilter({ min: m }))),

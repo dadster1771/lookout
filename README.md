@@ -12,6 +12,9 @@ sale is worth a look.
 
 To go back: tag `v1.0` is the first version, before the full shop.
 
+Stores are read gently: one request at a time where a store is touchy, no second try after a refusal, and nothing asked
+again within 10 hours. `gh workflow run "Daily check" -f full=true` reads everything anyway.
+
 To add a store: write an adapter that returns the same fields as the existing two, add it to
 `src/adapters/index.mjs`, and add an entry to `config/watches.json`.
 
