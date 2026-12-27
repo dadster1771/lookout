@@ -144,11 +144,11 @@ test('alerts end to end: on, hello, a real encrypted alert on screen, tap, mute,
     for (const d of got) await cdp.send('ServiceWorker.deliverPushMessage', { origin: site.url.slice(0, -1), registrationId: reg, data: d });
     await page.waitForTimeout(300); return got.length;
   };
-  const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => [n.title, n.body, n.data.url]));
+  const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => [n.title, n.body, n.data?.url]));
 
   await tabTo(page, 'settings'); await page.tap('text=Turn on alerts'); await page.waitForSelector('text=Alerts are on'); await shot(page, 'alerts-on');
-  assert.equal((await list()).length, 1);
-  assert.equal(await push([{ id: 'hello', title: 'You\'re all set', body: 'x' }]), 1); assert.equal((await shown())[0][0], 'You\'re all set');
+  assert.equal((await list()).length, 1); await page.waitForTimeout(200); assert.deepEqual((await shown()).map(n => n[0]), ['Alerts are on']);
+  assert.equal(await push([{ id: 'hello', title: 'You\'re all set', body: 'x' }]), 1); assert.ok((await shown()).some(n => n[0] === 'You\'re all set')); assert.ok(!(await list())[0].confirmedAt);
   assert.ok((await list())[0].welcomedAt);
 
   const news = data.state.outbox; assert.equal(news.length, 2);

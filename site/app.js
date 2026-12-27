@@ -203,7 +203,11 @@ async function turnOn() {
   try {
     const answer = await Notification.requestPermission(); // iOS only honours this inside a tap
     if (answer !== 'granted') toast('Notifications are blocked for this app');
-    else { await register(alerts.endpoint); toast('Alerts are on. A hello is on its way, usually within the hour.'); }
+    else {
+      await register(alerts.endpoint); toast('Alerts are on. A test alert will follow, usually within a day.');
+      // Shown by the phone itself. Only the test alert from the sender proves delivery.
+      (await navigator.serviceWorker.ready).showNotification('Alerts are on', { body: 'Sale alerts will show up like this one.', icon: 'icons/icon-192.png', tag: 'on' }).catch(() => {});
+    }
   } catch { toast('That didn\'t work. Check your connection and try again.'); }
   busy = false; render();
 }

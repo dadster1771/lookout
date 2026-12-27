@@ -1,7 +1,10 @@
 name: Daily check
 on:
   schedule:
+    # GitHub can start scheduled runs hours late or skip them. The later two only run if the day is still unchecked.
     - cron: '23 14 * * *'
+    - cron: '41 17 * * *'
+    - cron: '11 21 * * *'
   workflow_dispatch:
 concurrency: { group: lookout, cancel-in-progress: false }
 permissions: { contents: write, pages: write, id-token: write }
@@ -12,28 +15,45 @@ jobs:
     environment: { name: github-pages }
     steps:
       - uses: actions/checkout@v4
+      - name: Already checked today?
+        id: due
+        run: |
+          node -e '
+            const last = JSON.parse(require("fs").readFileSync("state/runs.json", "utf8")).filter(r => r.ok).pop();
+            const done = process.env.GITHUB_EVENT_NAME === "schedule" && last && Date.now() - new Date(last.at) < 10 * 36e5;
+            console.log("run=" + !done);' | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
+        if: steps.due.outputs.run == 'true'
         with: { node-version: 22, cache: npm }
       - run: npm ci --omit=dev --ignore-scripts
+        if: steps.due.outputs.run == 'true'
       - name: Read the stores
         id: collect
+        if: steps.due.outputs.run == 'true'
         continue-on-error: true
         run: node src/collect.mjs
       - uses: actions/upload-pages-artifact@v3
+        if: steps.due.outputs.run == 'true'
         with: { path: site }
       - id: pages
+        if: steps.due.outputs.run == 'true'
         uses: actions/deploy-pages@v4
       # The app is already updated by the time a notification is tapped.
       - name: Send notifications
         id: send
+        if: steps.due.outputs.run == 'true'
         continue-on-error: true
         env:
           BACKEND_URL: ${{ secrets.BACKEND_URL }}
           BACKEND_SECRET: ${{ secrets.BACKEND_SECRET }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           SITE_URL: ${{ steps.pages.outputs.page_url }}
-        run: node src/send.mjs
+        run: |
+          node src/send.mjs --welcome || greeting=failed
+          node src/send.mjs
+          [ -z "$greeting" ]
       - name: Remember what was said
+        if: steps.due.outputs.run == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
