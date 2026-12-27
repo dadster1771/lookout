@@ -45,11 +45,11 @@ const ids = pages => pages.flatMap(p => (p.categories || []).flatMap(c => (c.ccL
 export const adapter = key => ({ collect: options => collect({ ...options, shop: SHOPS[key] }) });
 
 // Asking size by size is most of the work, so each shop does it every second day and keeps yesterday's answer in between.
-const sizeDay = (shop, now, last) => !last || now - new Date(last) > 60 * 36e5 || (Math.floor(now / 864e5) + Object.values(SHOPS).indexOf(shop)) % 2 === 0;
+const sizeDay = (shop, now, { sizesAt, any } = {}) => !any || (sizesAt && now - new Date(sizesAt) > 60 * 36e5) || (Math.floor(now / 864e5) + Object.values(SHOPS).indexOf(shop)) % 2 === 0;
 
 export async function collect({ http, scope, shop, now = new Date(), known = null }) {
   let sizesAt = known?.sizesAt || null;
-  const askSizes = sizeDay(shop, now, sizesAt);
+  const askSizes = sizeDay(shop, now, known || {});
   let fresh = false;
   const warnings = [], seen = new Map(), sizes = new Map(), occasions = new Map();
   for (const d of scope.depts) {

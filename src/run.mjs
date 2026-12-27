@@ -55,7 +55,7 @@ export async function run({ config, previous, state, now = new Date(), fetchImpl
     const old = previous?.stores?.[watch.id]; if (!old) return null;
     const sizes = new Map(), occasions = new Map();
     for (const i of previous.items) if (i.s === watch.id) for (const row of previous.more?.[i.i] || []) { sizes.set(row[6], row[5]); occasions.set(row[6], i.o || ''); }
-    return { sizesAt: old.sizesAt, of: v => (sizes.has(v.url) ? { sizes: sizes.get(v.url), occasions: occasions.get(v.url) } : null) };
+    return { sizesAt: old.sizesAt, any: [...sizes.values()].some(s => s?.length), of: v => (sizes.has(v.url) ? { sizes: sizes.get(v.url), occasions: occasions.get(v.url) } : null) };
   };
   const results = await Promise.all(watches.map(async watch => {
     if (recent(watch)) return { watch, reuse: true };
@@ -71,7 +71,7 @@ export async function run({ config, previous, state, now = new Date(), fetchImpl
     if (error || reuse) {
       // Say so honestly, keep the last real reading with its own date, and leave the memory alone.
       const old = previous?.stores?.[watch.id];
-      stores[watch.id] = { ...about, headline: old?.headline || null, note: old?.note || null, ...(old?.count ? { count: old.count } : {}), checkedAt: old?.checkedAt || null, ...(old?.sizesAt ? { sizesAt: old.sizesAt } : {}), ok: !!reuse };
+      stores[watch.id] = { ...about, headline: old?.headline || null, note: old?.note || null, ...(old ? { count: previous.items.filter(i => i.s === watch.id).length } : {}), checkedAt: old?.checkedAt || null, ...(old?.sizesAt ? { sizesAt: old.sizesAt } : {}), ok: !!reuse };
       items.push(...(previous?.items || []).filter(i => i.s === watch.id));
       for (const [id, v] of Object.entries(previous?.more || {})) if (id.startsWith(watch.id + ':')) more[id] = v;
       if (reuse) { log.push({ store: watch.id, kept: old.checkedAt }); continue; }

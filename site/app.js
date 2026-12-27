@@ -176,7 +176,7 @@ function homeView() {
     el('div', { className: 'stores' }, storeEntries().filter(([, s]) => s.headline).map(([id, s]) => el('button', { className: 'store', onclick: () => { setFilterQuiet({ store: id, cat: null }); go('deals'); } }, el('b', {}, s.name), el('strong', {}, s.headline), s.note && el('small', {}, s.note)))),
     shelf('Price drops on your saves', drops.map(i => card(i, { nope: false }))  , { make: x => x, sub: 'Cheaper than when you saved them' }),
     shelf('Back in your size', back, { make: i => card(i, { nope: false }) }),
-    ...(ON.keepLooking ? wants.slice(0, 4).map(w => { const list = results(w.shop), fresh = list.filter(isNew).length; return shelf(w.name, list.slice(0, 12), { make: i => card(i, { nope: false }), sub: `You're looking for this. ${plural(list.length, 'match', 'matches')}${fresh ? `, ${fresh} new this week` : ''}`, see: () => openShop(w.shop) }); }) : []),
+    ...(ON.keepLooking ? wants.slice(0, 4).map(w => { const list = results(w.shop), fresh = list.filter(isNew).length; return shelf(w.name, list.slice(0, 12), { make: i => card(i, { nope: false }), sub: `You're looking for this. ${plural(list.length, 'match', 'matches')}${fresh ? `, ${fresh} new in` : ''}`, see: () => openShop(w.shop) }); }) : []),
     shelf(known ? 'Picked for you' : 'A good place to start', c.picks, { ...row(c.picks, true), see: () => go('feed') }),
     ON.quickPicks && el('div', { className: 'pad', style: 'padding-top:20px' }, el('button', { className: 'wide', onclick: () => go('swipe') }, el('div', {}, el('b', {}, 'Quick picks'), el('p', { className: 'soft' }, 'Love it or leave it, one at a time. Your picks get smarter.')), icon('next'))),
     ON.outfits && lookBlock(c.pool, t),
