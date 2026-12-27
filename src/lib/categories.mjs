@@ -69,7 +69,7 @@ export function wordCategory(...texts) {
   }
   return undefined;
 }
-export const notAdultWomen = t => /\b(men|mens|men's|boys?|girls?|kids?|baby|babies|toddlers?|infants?|newborns?|youth|unisex kids|dogs?|pets?|maternity|child(ren)?)\b/i.test(String(t || '').replace(/\bboy ?(friend|shorts?|cut)|baby ?(tee|t-shirt|doll|rib)|girl ?friend/gi, ''));
+export const notAdultWomen = t => /\b(men|mens|men's|boys?|girls?|kids?|baby|babies|toddlers?|infants?|newborns?|youth|teens?|tweens?|unisex kids|dogs?|pets?|maternity|child(ren)?)\b/i.test(String(t || '').replace(/\bboy ?(friend|shorts?|cut)|baby ?(tee|t-shirt|doll|rib)|girl ?friend/gi, ''));
 
 // Old Navy lists a few toddler and maternity records inside its adult departments, so the
 // department page alone is not a safe filter. The product type must itself say adult.

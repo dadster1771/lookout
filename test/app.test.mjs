@@ -217,6 +217,28 @@ test('your say reaches the Sheet, and so does a store vote', async () => {
   assert.deepEqual([...backend.sheets['your say'].rows.at(-1).slice(1)].map(x => x.replace("'", '')), ['wish', '=more shoes']);
   await tabTo(page, 'stores'); await page.tap('text=Simons'); await page.waitForSelector('text=Simons, asked'); assert.equal(backend.sheets.requests.rows.at(-1)[1], 'Simons'); await ctx.close();
 });
+test('a kept search shows on For You, and can be stopped', async () => {
+  const { ctx, page, errors } = await open({ path: '#shop' });
+  await page.fill('.search input', 'satin dress'); await page.waitForSelector('.grid .card'); await page.tap('text=Keep looking for this'); await tabTo(page, 'home');
+  const row = page.locator('.shelf', { hasText: "You're looking for this" }); assert.ok(await row.locator('h2', { hasText: 'Satin dress' }).count()); for (const n of await row.locator('.name').allTextContents()) assert.equal(n, 'Satin Slip Dress');
+  await row.locator('text=See all').tap(); await page.tap('text=Stop looking for this'); await tabTo(page, 'home'); assert.equal(await row.count(), 0);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+test('a size set for one store wins there, and a list can hold a budget', async () => {
+  const { ctx, page, errors } = await open({ path: '#sizes' }); const store = Object.keys(data.data.stores)[0], name = data.data.stores[store].name;
+  await page.locator('.chip', { hasText: /^M$/ }).first().tap(); await page.locator('.chip', { hasText: name }).tap(); await page.locator('.panel .chip', { hasText: /^XS$/ }).tap();
+  assert.deepEqual(await page.evaluate(s => { const m = JSON.parse(localStorage.me); return [m.sizes, m.fit[s]]; }, store), [['M'], ['XS']]);
+  const i = data.data.items.find(i => i.s === store && i.p > 5);
+  await page.evaluate(i => { localStorage.saved = JSON.stringify({ [i.i]: { ...i, at: 1, was: i.p } }); localStorage.lists = JSON.stringify([{ id: 'v', name: 'Trip', ids: [i.i] }]); }, i);
+  await page.goto('about:blank'); await page.goto(site.url + '#saved'); await page.tap('.chip:has-text("Trip")'); await page.fill('[aria-label="Budget in dollars"]', String(Math.ceil(i.p) + 10)); await page.tap('.inline .btn'); await page.waitForSelector('text=/left of/');
+  assert.deepEqual(errors, []); await ctx.close();
+});
+test('saved things say when your size comes back or sells out', async () => {
+  const { ctx, page } = await open(); const i = data.data.items.find(i => i.z?.length && i.w === 'W'), z = i.z[0];
+  const as = async (mine, was) => { await page.evaluate(([i, mine, was]) => { localStorage.me = JSON.stringify({ sizes: [mine], quiz: true }); localStorage.saved = JSON.stringify({ [i.i]: { ...i, z: was, at: 1, was: i.p } }); }, [i, mine, was]); await page.goto('about:blank'); await page.goto(site.url + '#saved'); await tabTo(page, 'home'); await page.waitForSelector('.store'); await tabTo(page, 'saved'); await page.waitForSelector('.card'); return page.locator('.card').textContent(); };
+  const other = /^\d+$/.test(z) ? (+z > 20 ? '34' : '18') : '4X'; assert.ok(!i.z.includes(other));
+  assert.match(await as(z, [other]), /Your size is back/); assert.match(await as(other, [other]), /Your size sold out/); assert.doesNotMatch(await as(z, i.z), /Your size/); await ctx.close();
+});
 test('installable: standalone manifest, icons, Apple tags', async () => {
   const m = JSON.parse(await readFile(root + '/manifest.webmanifest')), html = await readFile(root + '/index.html', 'utf8');
   assert.equal(m.display, 'standalone'); for (const i of m.icons) { const b = await readFile(`${root}/${i.src}`); assert.equal(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`, i.sizes); }

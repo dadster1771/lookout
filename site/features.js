@@ -9,5 +9,10 @@ export const ON = {
   markedDown: true, // the "just marked down" row
   shopperRatings: true, // the "loved by other shoppers" row
   yourSay: true, // the page for likes, dislikes and wishes
+  keepLooking: true, // save a search and see what matches on For You
+  storeSizes: true, // a different size at one store
+  sizeBack: true, // saved things say when your size sells out or comes back
+  listBudget: true, // a budget for a list
+  shopByColour: true, // colour dots on the Shop page
   storeVotes: true, // one-tap votes for the next store
 };

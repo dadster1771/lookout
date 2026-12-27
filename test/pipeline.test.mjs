@@ -106,6 +106,7 @@ test('independent shops: Canadian dollars only, sold out sizes left out, scope f
   const buy = async (products, o = {}) => run({ config: { watches: [{ ...watch, ...o }] }, state: fresh(), now: new Date('2027-01-05'), fetchImpl: stores({ shops: { 'shop.test': { products, ...o } } }).fetchImpl });
   let r = await buy([shirt(1), shirt(2, { product_type: 'Gift Card' }), shirt(3, { title: "Men's Shirt" }), shirt(4, { product_type: 'Mystery', title: 'Mystery' }), shirt(5, { title: 'Girls Shirt' })]);
   assert.deepEqual(r.data.items.map(i => [i.i, i.p, i.r, i.d, i.z.join(), i.f.join(), i.h]), [['shop:1', 40, 80, 50, 'S,L', 'Green,Black', 1]]);
+  r = await buy([shirt(6, { title: 'Linen Shirt - Last Call' }), shirt(7, { title: 'Teen Linen Shirt' })]); assert.deepEqual(r.data.items.map(i => [i.i, i.n, !!i.x]), [[r.data.items[0].i, 'Linen Shirt', true]]);
   r = await buy([shirt(1)], { currency: 'USD' }); assert.match(r.failures[0], /not Canadian/); assert.deepEqual(r.data.items, []);
   r = await buy([shirt(1), shirt(2, { tags: ['womens'] }), shirt(3, { tags: ['womens', 'mens'] })], { mixed: true }); assert.deepEqual(r.data.items.map(i => i.i), ['shop:2']);
 });

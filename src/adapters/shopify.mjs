@@ -8,7 +8,7 @@ export async function collect({ http, watch, now = new Date() }) {
     const body = await http.json(`https://${host}/products.json?limit=250&page=${page}`);
     if (!Array.isArray(body.products)) throw new Error(`${watch.name}: unexpected answer shape`);
     products.push(...body.products);
-    if (body.products.length < 250) break;
+    if (!body.products.length) break; // a page can come back short in the middle, so only an empty one is the end
     if (page === 20) warnings.push('Stopped after 5,000 products');
   }
   const { currency } = await http.json(`https://${host}/cart.js`);
@@ -52,8 +52,8 @@ export function normalise(products, { host, mixed = false, now = new Date() }) {
       const imgs = (pics.length ? pics : (p.images || []).slice(0, 1).map(i => i.src)).slice(0, 4).map(s => small(s));
       const age = (now - new Date(p.created_at || p.published_at || 0)) / 864e5;
       out.push({
-        id: `${p.id}-${best.v.id}`, group: String(p.id), name: p.title.trim(), dept: 'W', category, price: best.price, regular: best.regular, pct: Math.floor((1 - best.price / best.regular) * 100 + 0.01), extra: null,
-        clearance: /final sale|clearance|last chance/i.test(says), colour, family: family(colour) || family(split?.[1]), sizes: [...new Set(list.flatMap(x => (sizeKey ? sizeTokens(x.v[sizeKey]) : [])))],
+        id: `${p.id}-${best.v.id}`, group: String(p.id), name: p.title.replace(/\s*[-–|]\s*(last call|final sale|clearance|last chance)\s*$/i, '').trim(), dept: 'W', category, price: best.price, regular: best.regular, pct: Math.floor((1 - best.price / best.regular) * 100 + 0.01), extra: null,
+        clearance: /final sale|clearance|last chance|last call/i.test(says), colour, family: family(colour) || family(split?.[1]), sizes: [...new Set(list.flatMap(x => (sizeKey ? sizeTokens(x.v[sizeKey]) : [])))],
         brand: null, rating: null, reviews: 0, isNew: age >= 0 && age < 30, occasions: '', url: `https://${host}/products/${p.handle}${colours.size > 1 ? `?variant=${best.v.id}` : ''}`, img: imgs[0] || '', imgs,
       });
     }

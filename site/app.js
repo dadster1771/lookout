@@ -36,8 +36,8 @@ let f = { store: null, cat: null, min: 0, who: null, sort: 'match', clearance: f
 const EMPTY = { q: '', stores: [], cat: null, colours: [], mine: false, max: 0, occasion: null, sale: false, fresh: false, who: 'W', sort: 'match' };
 let shop = { ...EMPTY, ...load('shop', {}), q: '' };
 let saved = load('saved', {}), no = load('no', {}), sentReqs = load('requests', []), notes = load('notes', []);
-let me = { sizes: [], colours: [], stores: [], hiddenStores: [], budget: 0, loved: [], quiz: false, ...load('me', {}) };
-let lists = load('lists', []), looks = load('looks', []), seen = load('seen', []);
+let me = { sizes: [], colours: [], stores: [], hiddenStores: [], budget: 0, loved: [], quiz: false, fit: {}, ...load('me', {}) };
+let wants = load('wants', []), lists = load('lists', []), looks = load('looks', []), seen = load('seen', []);
 let alerts = { on: false, muted: [], freq: 'every', drops: true, endpoint: null, synced: 0, pending: null, ...load('alerts', {}) };
 const keepMe = patch => { me = { ...me, ...patch }; keep('me', me); tasteNow = null; };
 
@@ -65,10 +65,17 @@ const storeName = id => data?.stores[id]?.name || id;
 const storeEntries = () => Object.entries(data?.stores || {});
 const live = () => data.items.filter(i => !no[i.i] && !me.hiddenStores.includes(i.s));
 const isNew = i => i.h || (i.j && (Date.now() - new Date(i.j)) / 864e5 < 7);
-const mySize = i => (me.sizes.length && i.z ? me.sizes.filter(s => i.z.includes(s)) : []);
+// A size set for one store wins over the general ones there.
+const sizesAt = store => (ON.storeSizes && me.fit[store]?.length ? me.fit[store] : me.sizes);
+const fits = i => inSize(i, sizesAt(i.s));
 // For suggestions: women's, not clearance, and if we know the item has none of her sizes, skip it.
-const suggestable = () => live().filter(i => i.w === 'W' && !i.x && i.g && !(me.sizes.length && i.z && !inSize(i, me.sizes) && !sizeSystemUnknown(i)));
-const sizeSystemUnknown = i => !Object.values(SIZES).some(sys => i.z.some(z => sys.includes(z)) && me.sizes.some(z => sys.includes(z)));
+const suggestable = () => live().filter(i => i.w === 'W' && !i.x && i.g && !(sizesAt(i.s).length && i.z && !fits(i) && !sizeSystemUnknown(i)));
+const sizeSystemUnknown = i => !Object.values(SIZES).some(sys => i.z.some(z => sys.includes(z)) && sizesAt(i.s).some(z => sys.includes(z)));
+const sizeNews = i => {
+  const was = saved[i.i];
+  if (!ON.sizeBack || !was?.z || !i.z || !sizesAt(i.s).length || sizeSystemUnknown(i) || sizeSystemUnknown(was)) return null;
+  return fits(i) === fits(was) ? null : fits(i) ? 'back' : 'gone';
+};
 
 async function refresh(loud) {
   try {
@@ -108,12 +115,14 @@ function dismiss(i, node) {
 }
 function card(i, { gone, why, nope = true, small, after } = {}) {
   const drop = saved[i.i] && saved[i.i].was - i.p > 0.5 ? saved[i.i].was - i.p : 0;
+  const size = gone ? null : sizeNews(i);
   const node = el('article', { className: 'card' + (small ? ' small' : ''), 'data-id': i.i },
     el('a', { href: gone ? i.u : '#item=' + encodeURIComponent(i.i), ...(gone ? { target: '_blank', rel: 'noopener noreferrer' } : { onclick: e => { e.preventDefault(); go('item', { id: i.i }); } }) },
       el('div', { className: 'photo' }, el('span', {}, i.c), photo(i.g), i.d >= 10 ? el('span', { className: 'off' }, `${i.d}% off`) : isNew(i) ? el('span', { className: 'off new' }, 'New') : null),
       el('div', { className: 'name' }, i.n),
       el('div', { className: 'price' }, i.m ? el('small', {}, 'from ') : null, money(i.p), i.r > i.p ? [' ', el('s', {}, money(i.r))] : null),
       drop ? el('div', { className: 'meta good' }, `${money(+drop.toFixed(2))} less than when you saved it`) : null,
+      size ? el('div', { className: size === 'back' ? 'meta good' : 'meta' }, size === 'back' ? 'Your size is back' : 'Your size sold out') : null,
       i.e && el('div', { className: 'meta' }, i.e),
       el('div', { className: 'meta' }, gone ? 'No longer listed' : [storeName(i.s), i.w === 'M' ? 'Men' : null, i.x ? 'Clearance' : null, i.k > 1 ? `${i.k} colours` : null].filter(Boolean).join(' · ')),
       why ? el('div', { className: 'why' }, why) : null),
@@ -148,7 +157,7 @@ let shelfCache = null, lookSeed = 0;
 function openShop(patch) { shop = { ...EMPTY, ...patch }; keep('shop', shop); go('shop'); }
 function homeView() {
   if (!data) return loadingView();
-  const t = taste(), known = knows(t), key = `${data.builtAt}|${Object.keys(no).length}|${me.sizes}|${me.colours}|${me.budget}|${me.hiddenStores}|${me.loved.length}|${Object.keys(saved).length}`;
+  const t = taste(), known = knows(t), key = `${data.builtAt}|${Object.keys(no).length}|${me.sizes}|${JSON.stringify(me.fit)}|${me.colours}|${me.budget}|${me.hiddenStores}|${me.loved.length}|${Object.keys(saved).length}`;
   if (shelfCache?.key !== key) {
     const pool = suggestable(), used = new Set();
     const take = (list, n = 12) => { const got = pick(list.filter(i => !used.has(i.i)), t, opts(), n); got.forEach(r => used.add(r.i.i)); return got; };
@@ -156,6 +165,7 @@ function homeView() {
   }
   const c = shelfCache, h = new Date().getHours();
   const drops = Object.values(saved).map(s => byId.get(s.i)).filter(i => i && saved[i.i].was - i.p > 0.5);
+  const back = Object.values(saved).map(s => byId.get(s.i)).filter(i => i && sizeNews(i) === 'back');
   const recent = seen.map(id => byId.get(id)).filter(Boolean).slice(0, 12);
   const row = (list, whys) => ({ make: r => card(r.i, { why: whys ? reason(r.why) : null }) });
   const count = data.items.length;
@@ -165,6 +175,8 @@ function homeView() {
     (me.quiz || !ON.quiz) && !me.sizes.length && el('div', { className: 'banner' }, el('span', {}, 'Add your sizes to only see what fits.'), el('button', { className: 'link', onclick: () => go('sizes') }, 'Add')),
     el('div', { className: 'stores' }, storeEntries().filter(([, s]) => s.headline).map(([id, s]) => el('button', { className: 'store', onclick: () => { setFilterQuiet({ store: id, cat: null }); go('deals'); } }, el('b', {}, s.name), el('strong', {}, s.headline), s.note && el('small', {}, s.note)))),
     shelf('Price drops on your saves', drops.map(i => card(i, { nope: false }))  , { make: x => x, sub: 'Cheaper than when you saved them' }),
+    shelf('Back in your size', back, { make: i => card(i, { nope: false }) }),
+    ...(ON.keepLooking ? wants.slice(0, 4).map(w => { const list = results(w.shop), fresh = list.filter(isNew).length; return shelf(w.name, list.slice(0, 12), { make: i => card(i, { nope: false }), sub: `You're looking for this. ${plural(list.length, 'match', 'matches')}${fresh ? `, ${fresh} new this week` : ''}`, see: () => openShop(w.shop) }); }) : []),
     shelf(known ? 'Picked for you' : 'A good place to start', c.picks, { ...row(c.picks, true), see: () => go('feed') }),
     ON.quickPicks && el('div', { className: 'pad', style: 'padding-top:20px' }, el('button', { className: 'wide', onclick: () => go('swipe') }, el('div', {}, el('b', {}, 'Quick picks'), el('p', { className: 'soft' }, 'Love it or leave it, one at a time. Your picks get smarter.')), icon('next'))),
     ON.outfits && lookBlock(c.pool, t),
@@ -228,17 +240,24 @@ function swipeView() {
 }
 
 /* ---------- shop ---------- */
-function results() {
+const COLOUR_WORDS = Object.keys(COLOUR).filter(c => c !== 'Multi');
+function results(shop = globalShop()) {
   const match = shop.q.trim() ? searcher(shop.q) : null;
-  let list = live().filter(i => i.w === shop.who && (!shop.stores.length || shop.stores.includes(i.s)) && (!shop.cat || i.c === shop.cat) && (!shop.colours.length || i.f?.some(c => shop.colours.includes(c))) && (!shop.mine || inSize(i, me.sizes))
+  let list = live().filter(i => i.w === shop.who && (!shop.stores.length || shop.stores.includes(i.s)) && (!shop.cat || i.c === shop.cat) && (!shop.colours.length || i.f?.some(c => shop.colours.includes(c))) && (!shop.mine || fits(i))
     && (!shop.max || i.p <= shop.max) && (!shop.occasion || i.o?.includes(shop.occasion)) && (!shop.sale || i.d >= 10) && (!shop.fresh || isNew(i)));
   if (match) list = list.filter(i => { let x = texts.get(i.i); if (!x) texts.set(i.i, x = indexText(i, storeName(i.s))); return match(x, i); });
   if (shop.sort === 'low') return list.sort((a, b) => a.p - b.p);
   if (shop.sort === 'high') return list.sort((a, b) => b.p - a.p);
   if (shop.sort === 'off') return list.sort((a, b) => b.d - a.d);
   if (shop.sort === 'loved') return list.sort((a, b) => (b.vc >= 10 ? b.v : 0) - (a.vc >= 10 ? a.v : 0) || (b.vc || 0) - (a.vc || 0));
-  return pick(list, taste(), opts()).map(r => r.i);
+  const best = pick(list, taste(), opts()).map(r => r.i);
+  // Someone looking for black wants to see the ones pictured in black first.
+  const want = shop.colours.length ? shop.colours : COLOUR_WORDS.filter(c => new RegExp(`\\b${c}\\b`, 'i').test(shop.q));
+  return want.length ? [...best.filter(i => want.includes(i.f?.[0])), ...best.filter(i => !want.includes(i.f?.[0]))] : best;
 }
+const globalShop = () => shop;
+const wantName = () => { const t = [shop.q.trim(), ...filtersOn().map(x => x[0])].filter(Boolean).join(', '); return (t[0] || '').toUpperCase() + t.slice(1, 60); };
+const sameShop = (a, b) => Object.keys(EMPTY).every(k => k === 'sort' || JSON.stringify(a[k]) === JSON.stringify(b[k]));
 const filtersOn = () => [
   shop.cat && [shop.cat, { cat: null }], ...shop.stores.map(s => [storeName(s), { stores: shop.stores.filter(x => x !== s) }]), ...shop.colours.map(c => [c, { colours: shop.colours.filter(x => x !== c) }]), shop.mine && ['My sizes', { mine: false }],
   shop.max && [`Under $${shop.max}`, { max: 0 }], shop.occasion && [OCCASION[shop.occasion], { occasion: null }], shop.sale && ['On sale', { sale: false }], shop.fresh && ['New in', { fresh: false }], shop.who === 'M' && ['Men', { who: 'W' }],
@@ -254,7 +273,16 @@ function shopView() {
     if (!shop.q.trim() && !active.length) return body.replaceChildren(...browse());
     const list = results();
     body.replaceChildren(!list.length ? '' : el('div', { className: 'pad tools' }, el('span', { className: 'soft', role: 'status' }, plural(list.length, 'piece')), pickOne('Sort', shop.sort, [['match', 'Best for you'], ['low', 'Lowest price'], ['high', 'Highest price'], ['off', 'Biggest discount'], ['loved', 'Best rated']], v => { setShop({ sort: v }); draw(); })),
+      keepButton(),
       ...(list.length ? grid(list) : [empty('No matches', shop.mine ? 'Nothing is listed in your sizes with these filters.' : 'Try fewer filters or a simpler word.', el('button', { className: 'link', onclick: () => { setShop({ ...EMPTY }); render(); } }, 'Start over'))]));
+  };
+  const keepButton = () => {
+    if (!ON.keepLooking) return '';
+    const mine = wants.find(w => sameShop(w.shop, shop));
+    return el('div', { className: 'pad' }, el('button', { className: 'link', onclick: () => {
+      if (mine) wants = wants.filter(w => w !== mine); else wants = [{ id: Date.now().toString(36), name: wantName(), shop: { ...shop, q: shop.q.trim() } }, ...wants].slice(0, 12);
+      keep('wants', wants); toast(mine ? 'Stopped looking' : 'We\'ll keep looking. Matches show on For You.'); draw();
+    } }, mine ? 'Stop looking for this' : 'Keep looking for this'));
   };
   const browse = () => {
     const all = live().filter(i => i.w === 'W' && !i.x), n = {}, pic = {};
@@ -262,7 +290,9 @@ function shopView() {
     for (const r of pick(all.filter(i => i.g), taste(), opts(), 300).reverse()) pic[r.i.c] = r.i;
     const quick = [['New in', { fresh: true }], ['On sale', { sale: true }], ['Under $50', { max: 50 }], ['Best rated', { sort: 'loved', max: 500 }], me.sizes.length ? ['My sizes', { mine: true }] : null, ...(ON.occasions ? Object.entries(OCCASION).map(([k, v]) => [v, { occasion: k }]) : [])].filter(Boolean);
     return [el('div', { className: 'chips' }, quick.map(([t, p]) => chip(t, false, () => { setShop(p); draw(); }))),
+      ON.keepLooking && wants.length ? el('div', { className: 'pad' }, el('h2', {}, 'You\'re looking for'), wants.map(w => el('button', { className: 'line as', onclick: () => { setShop({ ...EMPTY, ...w.shop }); render(); scrollTo(0, 0); } }, el('div', {}, el('b', {}, w.name), el('p', { className: 'soft' }, plural(results(w.shop).length, 'match', 'matches'))), icon('next')))) : '',
       el('div', { className: 'tiles' }, data.order.filter(c => n[c]).map(c => el('button', { className: 'tile', onclick: () => { setShop({ cat: c }); draw(); scrollTo(0, 0); } }, photo(pic[c]?.g), el('span', {}, c, el('small', {}, n[c].toLocaleString('en-CA')))))),
+      ON.shopByColour ? el('div', { className: 'pad stack', style: 'padding-top:24px' }, el('h2', {}, 'By colour'), el('div', { className: 'wrap' }, Object.entries(COLOUR).map(([c, v]) => el('button', { className: 'swatch', 'aria-label': `Shop ${c}`, onclick: () => { setShop({ colours: [c] }); draw(); scrollTo(0, 0); } }, el('i', { style: `background:${v}` }), el('small', {}, c))))) : '',
       el('div', { className: 'pad', style: 'padding-top:24px' }, el('h2', {}, 'By store'), storeEntries().filter(([id]) => !me.hiddenStores.includes(id)).map(([id, s]) => el('button', { className: 'line as', onclick: () => { setShop({ stores: [id] }); draw(); scrollTo(0, 0); } }, el('div', {}, el('b', {}, s.name), el('p', { className: 'soft' }, s.about || s.scope)), icon('next'))))];
   };
   let wait;
@@ -301,7 +331,7 @@ function itemView({ id }) {
   let colours = [{ name: '', price: i.p, regular: i.r, off: i.d, sizes: null, url: i.u, imgs: [i.g].filter(Boolean) }], at = 0;
   const body = el('div', { className: 'item' });
   const draw = () => {
-    const c = colours[at], mine = c.sizes?.filter(s => me.sizes.includes(s)) || [];
+    const c = colours[at], mine = c.sizes?.filter(s => sizesAt(i.s).includes(s)) || [];
     const lowest = i.l != null && c.price < i.l - 0.009;
     body.replaceChildren(
       el('div', { className: 'gallery', tabIndex: 0, 'aria-label': 'Photos' }, (c.imgs.length ? c.imgs : [i.g]).filter(Boolean).map((g, k) => el('div', { className: 'photo' }, photo(g.replace('w_400', 'w_800').replace('width=400', 'width=800'), k ? {} : { loading: 'eager' })))),
@@ -341,7 +371,7 @@ function listSheet(i, done) {
 function setFilterQuiet(patch) { f = { ...f, ...patch }; keep('filters', f); }
 const setFilter = patch => { setFilterQuiet(patch); render(); };
 function matching({ ignoreCat = false } = {}) {
-  const list = live().filter(i => i.q && (!f.store || i.s === f.store) && (ignoreCat || !f.cat || i.c === f.cat) && i.d >= f.min && (!f.who || i.w === f.who) && (f.clearance || !i.x) && (!f.mine || inSize(i, me.sizes)));
+  const list = live().filter(i => i.q && (!f.store || i.s === f.store) && (ignoreCat || !f.cat || i.c === f.cat) && i.d >= f.min && (!f.who || i.w === f.who) && (f.clearance || !i.x) && (!f.mine || fits(i)));
   if (f.sort === 'low') return list.sort((a, b) => a.p - b.p);
   if (f.sort === 'off') return list.sort((a, b) => b.d - a.d);
   return pick(list, taste(), opts()).map(r => r.i);
@@ -373,6 +403,12 @@ function dealsView() {
 
 /* ---------- saved ---------- */
 let savedTab = 'all';
+function budgetLine(list, total) {
+  const box = el('input', { type: 'number', inputMode: 'decimal', min: 1, max: 100000, placeholder: 'Like 200', 'aria-label': 'Budget in dollars', value: list.budget || '' }), left = +(list.budget - total).toFixed(2);
+  return el('div', { className: 'pad', style: 'padding-top:20px' }, el('div', { className: 'panel stack' }, el('h3', {}, 'Budget for this list'),
+    list.budget ? [el('div', { className: 'meter', role: 'img', 'aria-label': `${Math.round(total / list.budget * 100)}% of the budget` }, el('i', { style: `width:${Math.min(100, total / list.budget * 100)}%` })), el('p', { className: left >= 0 ? 'good' : '' }, left >= 0 ? `${money(left)} left of ${money(list.budget)}, before tax and shipping` : `${money(-left)} over your ${money(list.budget)}, before tax and shipping`)] : null,
+    el('form', { className: 'inline', onsubmit: e => { e.preventDefault(); list.budget = Math.max(0, +box.value || 0); keep('lists', lists); render(); } }, box, el('button', { className: 'btn small' }, 'Set'))));
+}
 function savedView() {
   const all = Object.values(saved).sort((a, b) => b.at - a.at), list = lists.find(l => l.id === savedTab), hidden = Object.keys(no).length;
   if (savedTab !== 'all' && savedTab !== 'looks' && !list) savedTab = 'all';
@@ -386,6 +422,7 @@ function savedView() {
     drops > 0.5 ? el('div', { className: 'banner' }, el('span', {}, `Prices have dropped ${money(+drops.toFixed(2))} since you saved these.`)) : null,
     show.length ? el('div', { className: 'grid' }, show.map(s => (byId.has(s.i) || !data ? card(byId.get(s.i) || s, { nope: false, after: on => !on && render() }) : card(s, { gone: true, after: on => !on && render() }))))
       : empty(list ? 'This list is empty' : 'Nothing saved yet', 'Tap the heart on anything you like. We\'ll show you here if its price drops.'),
+    list && ON.listBudget ? budgetLine(list, total) : null,
     list ? el('div', { className: 'pad pair', style: 'padding-top:20px' }, show.length ? el('button', { className: 'btn quiet', onclick: async () => { const text = `${list.name}\n${show.map(s => `${s.n}, ${money(byId.get(s.i)?.p ?? s.p)}\n${s.u}`).join('\n')}`; try { navigator.share ? await navigator.share({ title: list.name, text }) : (await navigator.clipboard.writeText(text), toast('Copied')); } catch {} } }, icon('share'), 'Share list') : null,
       el('button', { className: 'btn quiet', onclick: () => { const was = lists; lists = lists.filter(l => l !== list); savedTab = 'all'; keep('lists', lists); render(); toast('List deleted. Everything in it is still saved.', 'Undo', () => { lists = was; keep('lists', lists); render(); }); } }, 'Delete list')) : null,
     hidden && !list ? el('div', { className: 'pad', style: 'padding-top:20px' }, el('div', { className: 'panel line' }, el('span', {}, `${hidden} hidden with "not for me"`), el('button', { className: 'link', onclick: () => { no = {}; keep('no', no); tasteNow = null; render(); toast('They\'re back'); } }, 'Bring back'))) : null,
@@ -394,6 +431,7 @@ function savedView() {
 
 /* ---------- you ---------- */
 const NEWS = [
+  ['December 27, a little later', 'It keeps looking for you', ['Save any search and its matches show on For You', 'Set a different size for one store', 'Saved things say when your size sells out or comes back', 'Give a list a budget', 'Shop by colour']],
   ['December 27', 'Lookout is a whole shopping app now', ['For You learns what you like', 'Shop every store in one place, with search, colours and your sizes', 'Outfit ideas and quick picks', 'Lists, and a note when something you saved gets cheaper', 'A place to say what you love and what you\'d change']],
 ];
 function youView() {
@@ -403,20 +441,24 @@ function youView() {
     top('You'),
     likes.length ? el('div', { className: 'pad', style: 'padding-top:14px' }, el('div', { className: 'panel stack' }, el('p', { className: 'soft' }, 'Your style so far'), el('div', { className: 'wrap' }, likes.map(x => el('span', { className: 'size' }, x))))) : null,
     el('div', { className: 'pad', style: 'padding-top:10px' },
-      row('My sizes', me.sizes.length ? me.sizes.join(', ') : 'So you only see what fits', 'sizes'), ON.quiz && row('Style quiz', me.quiz ? 'Take it again any time' : 'One minute, better picks', 'quiz'),
+      row('My sizes', me.sizes.length ? me.sizes.join(', ') + (ON.storeSizes && Object.values(me.fit).some(x => x.length) ? ', and some by store' : '') : 'So you only see what fits', 'sizes'), ON.quiz && row('Style quiz', me.quiz ? 'Take it again any time' : 'One minute, better picks', 'quiz'),
       row('Alerts', alerts.on ? 'On' : 'Off', 'alerts'), row('Stores', 'Pick your stores and ask for more', 'stores'), ON.yourSay && row('Your say', 'What you love, what you\'d change, what you wish it had', 'say'), row('What\'s new', NEWS[0][1], 'news')),
-    el('p', { className: 'pad soft', style: 'padding-top:20px' }, 'Your sizes, saves and style stay on this phone. Nobody else can see them.'),
+    el('p', { className: 'pad soft', style: 'padding-top:20px' }, alerts.on && alerts.drops ? 'Your sizes and style stay on this phone. To tell you about price drops, the list of things you saved is kept with your alerts sign-up. You can turn that off under Alerts.' : 'Your sizes, saves and style stay on this phone. Nobody else can see them.'),
     el('div', { className: 'pad', style: 'padding-top:8px' }, el('button', { className: 'link', onclick: () => { const before = { me, seen, no, swiped: load('swiped', []) }; seen = []; no = {}; keep('seen', seen); keep('no', no); keep('swiped', []); keepMe({ colours: [], budget: 0, loved: [], quiz: false }); render(); toast('Style forgotten. Your saves are still here.', 'Undo', () => { ({ seen, no } = before); keep('seen', seen); keep('no', no); keep('swiped', before.swiped); keepMe(before.me); render(); }); } }, 'Forget my style')),
   ];
 }
 function newsView() { return [bar('What\'s new'), NEWS.map(([d, t, l]) => el('div', { className: 'pad stack', style: 'padding-top:14px' }, el('p', { className: 'soft' }, d), el('h2', {}, t), el('ul', { className: 'plain' }, l.map(x => el('li', {}, x))))), ON.yourSay && el('div', { className: 'pad', style: 'padding-top:20px' }, el('button', { className: 'btn quiet', onclick: () => go('say') }, 'Tell us what\'s next'))].flat(); }
-const sizeGroups = draw => [['Tops, dresses and coats', SIZES.letters], ['Pants and dresses by number', SIZES.numbers], ['Jeans by waist', SIZES.waists]].map(([t, list]) => el('section', {}, el('h3', {}, t), el('div', { className: 'wrap' }, list.map(s => {
+const sizeGroups = (draw, have = me.sizes, set = sizes => keepMe({ sizes })) => [['Tops, dresses and coats', SIZES.letters], ['Pants and dresses by number', SIZES.numbers], ['Jeans by waist', SIZES.waists]].map(([t, list]) => el('section', {}, el('h3', {}, t), el('div', { className: 'wrap' }, list.map(s => {
   // 24 is both a dress size and a waist. Stores print both the same way, so they are one choice.
-  return el('button', { className: 'chip', 'aria-pressed': String(me.sizes.includes(s)), onclick: () => { keepMe({ sizes: me.sizes.includes(s) ? me.sizes.filter(x => x !== s) : [...me.sizes, s] }); draw(); } }, s);
+  return el('button', { className: 'chip', 'aria-pressed': String(have.includes(s)), onclick: () => { set(have.includes(s) ? have.filter(x => x !== s) : [...have, s]); draw(); } }, s);
 }))));
 function sizesView() {
   const box = el('div', { className: 'pad stack groups' });
-  const draw = () => box.replaceChildren(...sizeGroups(draw), el('button', { className: 'btn', onclick: () => { toast(me.sizes.length ? 'Sizes saved' : 'No sizes set'); back(); } }, 'Done'));
+  let store = null;
+  const perStore = () => (!ON.storeSizes || !data || !me.sizes.length ? [] : [el('section', {}, el('h2', {}, 'Different at one store?'), el('p', { className: 'soft', style: 'margin:4px 0 10px' }, 'If a store runs big or small, set your size there.'),
+    el('div', { className: 'wrap' }, storeEntries().map(([id, s]) => chip(me.fit[id]?.length ? `${s.name}: ${me.fit[id].join(', ')}` : s.name, store === id, () => { store = store === id ? null : id; draw(); })))),
+    ...(store ? [el('div', { className: 'panel stack groups', 'aria-label': `Sizes at ${storeName(store)}` }, sizeGroups(draw, me.fit[store] || [], v => keepMe({ fit: { ...me.fit, [store]: v } })))] : [])]);
+  const draw = () => box.replaceChildren(...sizeGroups(draw), ...perStore(), el('button', { className: 'btn', onclick: () => { toast(me.sizes.length ? 'Sizes saved' : 'No sizes set'); back(); } }, 'Done'));
   draw();
   return [bar('My sizes'), el('p', { className: 'pad soft', style: 'padding-bottom:14px' }, 'Pick as many as you like, including the in-between ones. Fill in both letters and numbers, because stores mix them.'), box];
 }
