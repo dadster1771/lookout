@@ -1,0 +1,193 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import crypto from 'node:crypto';
+import * as webpush from 'web-push';
+import { chromium, devices } from 'playwright';
+import { serve } from './serve.mjs';
+import { startBackend } from './fakes.mjs';
+import { run } from '../src/run.mjs';
+import { api, deliver } from '../src/send.mjs';
+import { algoliaHit, priced, onStyle, stores } from './fixtures/make.mjs';
+import { readFile, mkdir } from 'node:fs/promises';
+const ece = createRequire(import.meta.url)('http_ece');
+
+const root = fileURLToPath(new URL('../site', import.meta.url)), shots = process.env.SHOTS;
+const config = JSON.parse(await readFile(new URL('../config/watches.json', import.meta.url)));
+const vapid = webpush.generateVAPIDKeys();
+let site, backend, browser, data;
+// A small drawn placeholder stands in for the stores' photos, so tests need no internet.
+const PIC = i => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="hsl(${i * 47 % 360} 22% 82%)"/><path d="M90 90l40-25q20 25 40 0l40 25 30 60-35 18-10-20v190H105V148l-10 20-35-18Z" fill="hsl(${i * 47 % 360} 25% 45%)"/></svg>`;
+
+before(async () => {
+  if (shots) await mkdir(shots, { recursive: true });
+  const types = [['Coat', 'The Slouch Coat', 298], ['Sweater', 'Merino Crew Sweater', 98], ['Dress', 'Satin Slip Dress', 148], ['Pant', 'Effortless Pant', 128], ['T-Shirt', 'Contour Tee', 40], ['Blouse', 'Relaxed Poplin Shirt', 88]], tiers = [20, 25, 30, 40, 50, 60];
+  const aritzia = Array.from({ length: 2700 }, (_, i) => { const [s, n, m] = types[i % 6]; return algoliaHit(20000 + i, { subDept: [s], name: n, price: priced(m, tiers[(i * 7 + (i / 6 | 0)) % 6]) }); });
+  const wj = Array.from({ length: 700 }, () => onStyle('womens jeans', 1, { name: 'High-Waisted OG Straight Ankle Jeans', regular: 54.99, flag: '2 Days Only Deal' }));
+  const mj = Array.from({ length: 600 }, () => onStyle('mens jeans', 1, { name: 'Straight Built-In Flex Jeans', regular: 49.99 }));
+  const world = { aritzia, women: [...wj, ...Array.from({ length: 1800 }, () => onStyle('womens tops', 1, { pct: 20, flag: 'Extra 15% Off $80+' })), ...Array.from({ length: 60 }, () => onStyle('womens tops', 1, { name: 'Clearance Top', pct: 60, priceType: 'M' }))], men: [...mj, ...Array.from({ length: 1700 }, () => onStyle('mens tees', 1, { pct: 0 }))], cids: { 85729: wj, 5199: mj }, deals: { Women: [['50% Off Almost All Jeans', 85729]], Men: [['50% Off Almost All Jeans', 5199]] } };
+  data = (await run({ config, state: { stores: {}, outbox: [] }, fetchImpl: stores(world).fetchImpl }));
+  backend = await startBackend();
+  site = await serve(root, { '/data/deals.json': JSON.stringify(data.data), '/config.json': JSON.stringify({ api: backend.url, vapidPublicKey: vapid.publicKey }) });
+  browser = await chromium.launch({ channel: 'chromium' });
+});
+after(async () => { await browser?.close(); site?.close(); backend?.close(); });
+
+const IPHONE = devices['iPhone 14'].userAgent.replace(/OS \d+_\d+/, 'OS 18_5');
+const keys = (() => { const e = crypto.createECDH('prime256v1'); e.generateKeys(); return { e, auth: crypto.randomBytes(16) }; })();
+async function open({ installed = true, ua, path = '', offlineApi = false } = {}) {
+  const ctx = await browser.newContext({ ...devices['iPhone 14'], userAgent: ua || IPHONE, permissions: ['notifications'] });
+  await ctx.route(/content\.gapinc\.com|assets\.aritzia\.com/, r => r.fulfill({ contentType: 'image/svg+xml', body: PIC(+(r.request().url().match(/(\d{4,5})/)?.[1] || 0)) }));
+  await ctx.route(/gapcanada\.ca\/browse|aritzia\.com\/en\/product/, r => r.fulfill({ contentType: 'text/html', body: '<title>product</title>' }));
+  await ctx.addInitScript(({ installed, p256dh, auth }) => {
+    if (installed) Object.defineProperty(navigator, 'standalone', { value: true });
+    // The browser's push service is not reachable from a test, so only that one step is stood in for.
+    const store = { get v() { return localStorage.getItem('_sub'); } };
+    const make = endpoint => ({ endpoint, toJSON: () => ({ endpoint, keys: { p256dh, auth } }), unsubscribe: async () => { localStorage.removeItem('_sub'); return true; } });
+    PushManager.prototype.getSubscription = async () => (store.v ? make(store.v) : null);
+    PushManager.prototype.subscribe = async () => { const e = 'https://web.push.apple.com/' + Math.random().toString(36).slice(2); localStorage.setItem('_sub', e); return make(e); };
+  }, { installed, p256dh: keys.e.getPublicKey('base64url'), auth: keys.auth.toString('base64url') });
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  if (offlineApi) await page.route(backend.url + '**', r => r.abort());
+  await page.goto(site.url + path);
+  await page.waitForSelector('.store');
+  return { ctx, page, errors };
+}
+const shot = (page, name) => (shots ? page.screenshot({ path: `${shots}/${name}.png` }) : null);
+const tabTo = (page, t) => page.tap(`#tabs [data-tab=${t}]`);
+
+test('deals: loads about 4,000 items, stays quick, and finds a coat in one tap', async () => {
+  assert.ok(data.data.items.length >= 4000, `${data.data.items.length} items`);
+  const { ctx, page, errors } = await open();
+  assert.match(await page.textContent('.stores'), /Up to 60% off.*50% off women's and men's jeans/s);
+  await shot(page, 'deals');
+  const t = await page.evaluate(async () => { const b = [...document.querySelectorAll('.chip')].find(x => x.textContent === 'Coats & Jackets'); const s = performance.now(); b.click(); document.body.offsetHeight; return performance.now() - s; });
+  assert.ok(t < 400, `filtering took ${t | 0} ms`);
+  assert.ok((await page.locator('.grid .card').count()) <= 72);
+  for (const m of await page.locator('.grid .photo > span:first-child').allTextContents()) assert.equal(m, 'Coats & Jackets');
+  await shot(page, 'category');
+  const before = await page.locator('.grid .card').count();
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight)); await page.waitForFunction(n => document.querySelectorAll('.grid .card').length > n, before);
+  const loaded = await page.evaluate(() => performance.getEntriesByType('resource').filter(r => /gapinc|aritzia/.test(r.name)).length);
+  assert.ok(loaded < 200, `${loaded} pictures requested`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+test('deals: rows swipe sideways with a real touch gesture', async () => {
+  const { ctx, page } = await open();
+  const row = page.locator('.row').first(); await row.evaluate(e => e.scrollIntoView({ block: 'center' })); const b = await row.boundingBox();
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x == null ? [] : [{ x, y: b.y + 90 }] });
+  await touch('touchStart', 340); for (let x = 320; x >= 60; x -= 20) { await touch('touchMove', x); await page.waitForTimeout(16); } await touch('touchEnd');
+  await page.waitForTimeout(500);
+  assert.ok(await row.evaluate(e => e.scrollLeft) > 100); await ctx.close();
+});
+test('deals: discount, person, sort, clearance and store filters', async () => {
+  const { ctx, page } = await open();
+  const chip = n => page.locator('.chip', { hasText: n }).first();
+  await chip('Coats & Jackets').tap(); await chip('50%+').tap();
+  for (const o of await page.locator('.off').allTextContents()) assert.ok(parseInt(o) >= 50);
+  await page.selectOption('[aria-label=Sort]', 'low');
+  const prices = (await page.locator('.price').allTextContents()).map(x => +x.match(/\$([\d.]+)/)[1]); assert.deepEqual(prices, [...prices].sort((a, b) => a - b));
+  await page.reload(); await page.waitForSelector('.grid .card'); assert.equal(await chip('50%+').getAttribute('aria-pressed'), 'true');
+  await page.selectOption('[aria-label=Who]', 'M'); await page.waitForSelector('.empty'); await page.tap('text=Clear filters');
+  assert.equal(await page.locator('text=Clearance Top').count(), 0);
+  await chip('Include clearance').tap(); await page.waitForSelector('text=Clearance Top');
+  await page.locator('.store').nth(1).tap(); assert.equal(await page.locator('.meta', { hasText: 'Aritzia' }).count(), 0); await ctx.close();
+});
+test('every tap opens the right product page', async () => {
+  const { ctx, page } = await open();
+  const ids = new Map(data.data.items.map(i => [i.i, i.u]));
+  for (const c of await page.locator('.card').all()) assert.equal(await c.locator('a').getAttribute('href'), ids.get(await c.getAttribute('data-id')));
+  const first = page.locator('.card').first(), want = await first.locator('a').getAttribute('href');
+  const [opened] = await Promise.all([ctx.waitForEvent('page'), first.locator('a').tap()]); await opened.waitForLoadState(); assert.equal(opened.url(), want); await ctx.close();
+});
+test('saved: hearts persist, "not for me" hides and can be undone', async () => {
+  const { ctx, page } = await open();
+  const card = page.locator('.card').first(), id = await card.getAttribute('data-id');
+  await card.locator('.save').tap(); await tabTo(page, 'saved'); assert.equal(await page.locator('.card').count(), 1); await shot(page, 'saved');
+  await page.reload(); await page.waitForSelector('.store'); await tabTo(page, 'saved'); assert.equal(await page.locator('.card').getAttribute('data-id'), id);
+  await tabTo(page, 'deals'); await page.locator(`[data-id="${id}"] .no`).tap(); assert.equal(await page.locator(`[data-id="${id}"]`).count(), 0);
+  await page.tap('#toast button'); assert.equal(await page.locator(`[data-id="${id}"]`).count(), 1); await ctx.close();
+});
+test('stores: a request reaches the Sheet, and one typed offline sends itself later', async () => {
+  const { ctx, page } = await open();
+  await tabTo(page, 'stores'); await shot(page, 'stores');
+  await page.locator('[name=store]').tap(); await page.keyboard.type('Lego'); await page.locator('[name=want]').tap(); await page.keyboard.type('a new flower set'); await page.tap('text=Send request');
+  await page.waitForSelector('text=Request sent'); assert.deepEqual([...backend.sheets.requests.rows.at(-1).slice(1)], ['Lego', 'a new flower set', 'new']);
+  await page.route(backend.url + '**', r => r.abort());
+  await page.fill('[name=store]', 'Sephora'); await page.fill('[name=want]', '30% off'); await page.tap('text=Send request'); await page.waitForSelector('text=Waiting to send');
+  await page.unroute(backend.url + '**'); await page.reload(); await page.waitForSelector('.store');
+  for (let i = 0; i < 40 && backend.sheets.requests.rows.at(-1)[1] !== 'Sephora'; i++) await page.waitForTimeout(100);
+  assert.equal(backend.sheets.requests.rows.at(-1)[1], 'Sephora'); await ctx.close();
+});
+test('install guide shows in Safari, and an old iPhone is told plainly', async () => {
+  let { ctx, page } = await open({ installed: false }); await tabTo(page, 'settings');
+  assert.match(await page.textContent('main'), /Put Lookout on your Home Screen.*Add to Home Screen/s); assert.equal(await page.locator('text=Turn on alerts').count(), 0); await shot(page, 'install'); await ctx.close();
+  ({ ctx, page } = await open({ ua: devices['iPhone 14'].userAgent.replace(/OS \d+_\d+/, 'OS 15_6') })); await tabTo(page, 'settings'); assert.match(await page.textContent('main'), /needs iOS 16\.4|need iOS 16\.4/); await ctx.close();
+});
+
+const list = async () => (await api(backend.url, backend.secret, { action: 'list' })).subs;
+test('alerts end to end: on, hello, a real encrypted alert on screen, tap, mute, off', async () => {
+  const { ctx, page, errors } = await open();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const cdp = await ctx.newCDPSession(page); let reg;
+  cdp.on('ServiceWorker.workerRegistrationUpdated', e => { reg = e.registrations[0]?.registrationId ?? reg; }); await cdp.send('ServiceWorker.enable');
+  await page.waitForTimeout(200);
+  // Encrypt with the real sender, decrypt with the phone's own key, hand to the real service worker.
+  const push = async messages => {
+    const got = [];
+    const r = await deliver({ messages, subs: await list(), vapid, site: site.url, fetchImpl: async (u, o) => { got.push(ece.decrypt(o.body, { version: 'aes128gcm', privateKey: keys.e, authSecret: keys.auth.toString('base64url') }).toString()); return new Response(null, { status: 201 }); } });
+    await api(backend.url, backend.secret, { action: 'sent', ...r });
+    for (const d of got) await cdp.send('ServiceWorker.deliverPushMessage', { origin: site.url.slice(0, -1), registrationId: reg, data: d });
+    await page.waitForTimeout(300); return got.length;
+  };
+  const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => [n.title, n.body, n.data.url]));
+
+  await tabTo(page, 'settings'); await page.tap('text=Turn on alerts'); await page.waitForSelector('text=Alerts are on'); await shot(page, 'alerts-on');
+  assert.equal((await list()).length, 1);
+  assert.equal(await push([{ id: 'hello', title: 'You\'re all set', body: 'x' }]), 1); assert.equal((await shown())[0][0], 'You\'re all set');
+  assert.ok((await list())[0].welcomedAt);
+
+  const news = data.state.outbox; assert.equal(news.length, 2);
+  await push(news); const seen = await shown();
+  assert.ok(seen.some(n => n[0] === "Old Navy: 50% off women's and men's jeans")); assert.ok(seen.some(n => n[0] === 'Aritzia sale: up to 60% off'));
+  assert.equal(await push(news), 0, 'the same news is never sent twice');
+
+  await page.goto(seen.find(n => /Old Navy/.test(n[0]))[2]); await page.waitForSelector('.store[aria-pressed=true]'); assert.match(await page.textContent('.store[aria-pressed=true]'), /Old Navy/);
+  await page.goto(site.url + '?open=hello'); await page.waitForSelector('.store'); await page.waitForTimeout(300); assert.ok((await list())[0].confirmedAt, 'tapping the hello proves it arrived');
+
+  await tabTo(page, 'settings'); await page.tap('[aria-label="Aritzia alerts"]'); await page.waitForTimeout(200); assert.deepEqual((await list())[0].muted, ['aritzia']);
+  assert.equal(await push(news.map(n => ({ ...n, id: n.id + 'b' }))), 1);
+  await page.tap('text=At most once a week'); await page.waitForTimeout(200); assert.equal(await push(news.map(n => ({ ...n, id: n.id + 'c' }))), 0);
+
+  // A dropped subscription is put back on launch, without leaving a ghost behind.
+  await page.evaluate(() => localStorage.removeItem('_sub')); await page.reload(); await page.waitForSelector('.store'); await page.waitForTimeout(400); assert.equal((await list()).length, 1); assert.deepEqual((await list())[0].muted, ['aritzia']);
+
+  // Off works at once, even if the server cannot be reached and a push is already on its way.
+  await page.route(backend.url + '**', r => r.abort());
+  await page.evaluate(async () => { for (const n of await (await navigator.serviceWorker.ready).getNotifications()) n.close(); });
+  await tabTo(page, 'settings'); await page.tap('text=Turn off all alerts'); await page.waitForSelector('text=Alerts are off');
+  assert.equal(await page.evaluate(() => localStorage.getItem('_sub')), null);
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: site.url.slice(0, -1), registrationId: reg, data: JSON.stringify({ notification: { title: 'late', tag: 'oldnavy' } }) }); await page.waitForTimeout(300);
+  assert.deepEqual(await shown(), []);
+  await page.unroute(backend.url + '**'); await page.reload(); await page.waitForSelector('.store'); await page.waitForTimeout(400); assert.equal((await list()).length, 0);
+  assert.deepEqual(errors, []); await ctx.close();
+});
+test('offline: still opens and shows the last build', async () => {
+  const { ctx, page } = await open(); await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await page.waitForSelector('.store');
+  site.state.down = true;
+  try { await page.reload(); await page.waitForSelector('.card'); assert.match(await page.textContent('.stores'), /Aritzia/); } finally { site.state.down = false; }
+  await ctx.close();
+});
+test('a failed store says so instead of pretending', async () => {
+  const keep = site.state.overrides['/data/deals.json'], d = structuredClone(data.data); d.stores.oldnavy.ok = false; site.state.overrides['/data/deals.json'] = JSON.stringify(d);
+  try { const { ctx, page } = await open(); assert.match(await page.textContent('.stores'), /Couldn't check today/); await ctx.close(); } finally { site.state.overrides['/data/deals.json'] = keep; }
+});
+test('installable: standalone manifest, icons, Apple tags', async () => {
+  const m = JSON.parse(await readFile(root + '/manifest.webmanifest')), html = await readFile(root + '/index.html', 'utf8');
+  assert.equal(m.display, 'standalone'); for (const i of m.icons) { const b = await readFile(`${root}/${i.src}`); assert.equal(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`, i.sizes); }
+  assert.match(html, /apple-mobile-web-app-capable/); assert.match(html, /apple-touch-icon/);
+});

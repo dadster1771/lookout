@@ -1,0 +1,20 @@
+{
+  "settleDays": 3,
+  "watches": [
+    {
+      "id": "aritzia", "name": "Aritzia", "adapter": "aritzia",
+      "scope": { "depts": ["W"] },
+      "scopeText": "Women's clothing",
+      "rule": { "type": "sale_depth", "threshold": 20, "mode": "depth", "minCount": 20, "countBy": "product" }
+    },
+    {
+      "id": "oldnavy", "name": "Old Navy", "adapter": "oldnavy",
+      "scope": { "depts": ["W", "M"] },
+      "scopeText": "Women's and men's clothing",
+      "rule": {
+        "type": "sale_depth", "threshold": 50, "mode": "breadth", "minCount": 20, "countBy": "variant",
+        "share": { "announced": 0.25, "department": 0.3, "category": 0.5 }
+      }
+    }
+  ]
+}

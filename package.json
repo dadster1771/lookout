@@ -1,0 +1,22 @@
+{
+  "name": "lookout",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "collect": "node src/collect.mjs",
+    "send": "node src/send.mjs",
+    "welcome": "node src/send.mjs --welcome",
+    "unit": "node --test test/unit.test.mjs test/backend.test.mjs test/pipeline.test.mjs test/cost.test.mjs",
+    "ui": "node --test test/app.test.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}
