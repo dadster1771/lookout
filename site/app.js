@@ -385,9 +385,9 @@ function wornBlock(i) {
   const box = el('section', { className: 'shelf worn' }), row = el('div', { className: 'row' }), videos = [...w.videos];
   // Previews play silently, and only while they are on screen.
   const near = new IntersectionObserver(es => es.forEach(({ target: t, isIntersecting: seen }) => {
-    if (t.frame) return tell(t.frame, seen ? 'play' : 'pause');
+    if (t.frame) { tell(t.frame, 'mute'); return tell(t.frame, seen ? 'play' : 'pause'); }
     if (!seen) return;
-    t.frame = player(t.v, '&autoplay=1&muted=1');
+    t.frame = player(t.v, '&autoplay=1&muted=1&force_muted=1');
     t.lastChild.before(t.frame); watchPlayer(t.frame, () => { if (!t.isConnected) return; near.unobserve(t); videos.splice(videos.indexOf(t.v), 1); t.remove(); if (!videos.length) box.replaceWith(alone()); });
   }), { rootMargin: '0px 60px' });
   const open = v => { const tiles = [...row.children]; tiles.forEach(t => { near.unobserve(t); tell(t.frame, 'pause'); }); clipSheet(i, videos, videos.indexOf(v), () => tiles.forEach(t => t.isConnected && near.observe(t))); };

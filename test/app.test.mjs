@@ -252,9 +252,9 @@ test('a piece shows people wearing it, plays full screen, and drops a deleted vi
   await page.evaluate(() => { document.querySelector('.worn .row').scrollLeft = 260; }); await page.waitForFunction(() => document.querySelectorAll('.clip').length === 5); await shot(page, 'worn');
   await page.locator('.clip').first().tap(); const f = page.locator('.clips iframe'); assert.match(await f.getAttribute('src'), /autoplay=1/); const one = await f.getAttribute('src'); await shot(page, 'clip');
   const heard = src => page.frames().filter(x => x.url().includes('/player/') && (x.url() === src) === true)[0].evaluate(() => got);
-  const behind = await page.locator('.clip iframe.ready').first().getAttribute('src'); assert.equal((await heard(behind)).at(-1), 'pause', 'previews rest while one is open');
+  const behind = await page.locator('.clip iframe.ready').first().getAttribute('src'); assert.equal((await heard(behind)).at(-1), 'pause', 'previews rest while one is open'); assert.match(behind, /force_muted=1/, 'previews never make a sound');
   assert.ok(!(await heard(one)).includes('unMute'), 'starts silent'); await page.tap('.clips .sound'); await page.waitForTimeout(200); assert.ok((await heard(one)).includes('unMute')); assert.equal(await page.textContent('.clips .sound'), 'Sound on');
-  await page.tap('[aria-label="Next video"]'); assert.notEqual(await f.getAttribute('src'), one); await page.tap('.clips .save'); await page.tap('.clips [aria-label=Close]'); assert.ok(await page.evaluate(id => JSON.parse(localStorage.saved)[id], i.i));
+  await page.tap('[aria-label="Next video"]'); assert.notEqual(await f.getAttribute('src'), one); await page.tap('.clips .save'); await page.tap('.clips [aria-label=Close]'); await page.waitForTimeout(200); assert.deepEqual((await heard(behind)).slice(-2), ['mute', 'play']); assert.ok(await page.evaluate(id => JSON.parse(localStorage.saved)[id], i.i));
   await as('Cozy Sweatfleece Mega Jogger'); assert.match(await page.textContent('.worn header'), /Sweatfleece, so the cut may differ/);
   await as('Quiet Skirt'); assert.equal(await page.locator('.worn').count(), 0); assert.match(await page.getAttribute('a.wide', 'href'), /tiktok\.com\/search\?q=Aritzia%20Quiet%20Skirt/); site.state.overrides['/data/aritzia.json'] = kept;
   assert.deepEqual(errors, []); await ctx.close();
