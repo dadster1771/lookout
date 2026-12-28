@@ -1,1 +1,1 @@
-{"stores":{"aritzia":{"told":{"depth":70,"level":1,"on":"2026-12-27"},"low":null},"oldnavy":{"told":{"depth":50,"level":1,"on":"2026-12-27"},"low":null}},"outbox":[]}
+{"stores":{"aritzia":{"told":{"depth":70,"level":1,"on":"2026-12-27"},"low":{"days":1,"last":"2026-12-28","max":60}},"oldnavy":{"told":{"depth":60,"level":1,"on":"2026-12-28"},"low":null}},"outbox":[]}
