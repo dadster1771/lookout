@@ -361,44 +361,53 @@ function itemView({ id }) {
 const PLAYER = 'https://www.tiktok.com';
 const player = (v, more = '') => el('iframe', { src: `${PLAYER}/player/v1/${v.id}?controls=0&description=0&music_info=0&rel=0&loop=1${more}`, title: `Video by ${v.by}`, allow: 'autoplay; encrypted-media; fullscreen' });
 // A video can be deleted, or TikTok can be unreachable. Then it leaves quietly instead of showing an empty box.
-function watchPlayer(frame, gone, wait = 12000) {
+// Slow is not the same as gone: once the player has said anything at all, it stays.
+function watchPlayer(frame, gone, { wait = 20000, on = () => {} } = {}) {
+  let heard = false;
   const stop = () => { removeEventListener('message', hear); clearTimeout(timer); };
+  const show = () => { clearTimeout(timer); frame.classList.add('ready'); };
   const hear = e => {
     if (e.origin !== PLAYER || e.source !== frame.contentWindow) return;
+    heard = true;
     let m = e.data; if (typeof m === 'string') try { m = JSON.parse(m); } catch { return; }
-    if (m?.type === 'onPlayerReady') { clearTimeout(timer); frame.classList.add('ready'); }
-    if (m?.type === 'onPlayerError' && (m.value?.errorCode ?? 0) < 3000) { stop(); gone(); }
+    if (m?.type === 'onPlayerReady') show();
+    if (m?.type === 'onPlayerError' && (m.value?.errorCode ?? 0) < 3000) { stop(); gone(); } else if (m?.type) on(m.type, m.value);
   };
-  const timer = setTimeout(() => { stop(); gone(); }, wait);
+  const timer = setTimeout(() => { if (heard) show(); else { stop(); gone(); } }, wait);
   addEventListener('message', hear);
   return stop;
 }
+const tell = (frame, type) => frame?.contentWindow?.postMessage({ type, 'x-tiktok-player': true }, PLAYER);
 function wornBlock(i) {
   const w = worn(i), find = el('a', { className: 'wide', href: searchFor(i, storeName(i.s)), target: '_blank', rel: 'noopener noreferrer' }, el('div', {}, el('b', {}, 'See people wearing it'), el('p', { className: 'soft' }, 'Looks this piece up on TikTok')), icon('next'));
   const alone = () => el('div', { className: 'pad', style: 'padding-top:24px' }, find);
   if (!w) return alone();
   const box = el('section', { className: 'shelf worn' }), row = el('div', { className: 'row' }), videos = [...w.videos];
-  const near = new IntersectionObserver(es => es.forEach(e => {
-    if (!e.isIntersecting) return;
-    near.unobserve(e.target); const { v } = e.target, frame = player(v);
-    e.target.lastChild.before(frame); watchPlayer(frame, () => { if (!e.target.isConnected) return; videos.splice(videos.indexOf(v), 1); e.target.remove(); if (!videos.length) box.replaceWith(alone()); });
+  // Previews play silently, and only while they are on screen.
+  const near = new IntersectionObserver(es => es.forEach(({ target: t, isIntersecting: seen }) => {
+    if (t.frame) return tell(t.frame, seen ? 'play' : 'pause');
+    if (!seen) return;
+    t.frame = player(t.v, '&autoplay=1&muted=1');
+    t.lastChild.before(t.frame); watchPlayer(t.frame, () => { if (!t.isConnected) return; near.unobserve(t); videos.splice(videos.indexOf(t.v), 1); t.remove(); if (!videos.length) box.replaceWith(alone()); });
   }), { rootMargin: '0px 60px' });
+  const open = v => { const tiles = [...row.children]; tiles.forEach(t => { near.unobserve(t); tell(t.frame, 'pause'); }); clipSheet(i, videos, videos.indexOf(v), () => tiles.forEach(t => t.isConnected && near.observe(t))); };
   for (const v of w.videos) {
-    const tile = el('button', { className: 'clip', 'aria-label': `Play video by ${v.by}`, onclick: () => clipSheet(i, videos, videos.indexOf(v)) }, photo(i.g, { className: 'wait' }), el('span', { className: 'cover' }));
+    const tile = el('button', { className: 'clip', 'aria-label': `Play video by ${v.by}`, onclick: () => open(v) }, photo(i.g, { className: 'wait' }), el('span', { className: 'cover' }));
     tile.v = v; row.append(tile); near.observe(tile);
   }
   box.append(el('header', {}, el('div', {}, el('h2', {}, 'People wearing it'), w.line ? el('p', { className: 'soft' }, `${w.line}, so the cut may differ from this one`) : null), el('a', { className: 'link', href: find.href, target: '_blank', rel: 'noopener noreferrer' }, 'Find more')), row);
   return box;
 }
-function clipSheet(i, videos, at) {
-  let stop = () => {};
-  const d = el('dialog', { className: 'clips', 'aria-label': 'People wearing it', onclose: () => { stop(); d.remove(); } }), stage = el('div', { className: 'screen' });
+function clipSheet(i, videos, at, closed) {
+  let stop = () => {}, frame, loud = false; // phones only let a video start silent, so sound is one tap
+  const d = el('dialog', { className: 'clips', 'aria-label': 'People wearing it', onclose: () => { stop(); d.remove(); closed?.(); } }), stage = el('div', { className: 'screen' });
   const step = by => { at = (at + by + videos.length) % videos.length; show(); };
   const show = () => {
-    stop(); const v = videos[at], frame = player(v, '&autoplay=1');
-    stage.replaceChildren(frame); stop = watchPlayer(frame, () => stage.replaceChildren(el('div', { className: 'empty' }, el('p', {}, 'This video won\'t play right now.'), el('a', { className: 'link', href: `${PLAYER}/@${v.by}/video/${v.id}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open it on TikTok'))));
+    stop(); const v = videos[at]; let begun = false; frame = player(v, '&autoplay=1');
+    stage.replaceChildren(frame); stop = watchPlayer(frame, () => stage.replaceChildren(el('div', { className: 'empty' }, el('p', {}, 'This video won\'t play right now.'), el('a', { className: 'link', href: `${PLAYER}/@${v.by}/video/${v.id}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open it on TikTok'))), { on: (type, value) => { if (type === 'onStateChange' && value === 1 && !begun) { begun = true; if (loud) tell(frame, 'unMute'); } } });
   };
-  d.append(el('button', { className: 'round', 'aria-label': 'Close', onclick: () => d.close() }, icon('no')), stage,
+  const sound = el('button', { className: 'sound', 'aria-pressed': 'false', onclick: () => { loud = !loud; tell(frame, loud ? 'unMute' : 'mute'); tell(frame, 'play'); sound.setAttribute('aria-pressed', String(loud)); sound.textContent = loud ? 'Sound on' : 'Tap for sound'; } }, 'Tap for sound');
+  d.append(el('header', {}, sound, el('button', { className: 'round', 'aria-label': 'Close', onclick: () => d.close() }, icon('no'))), stage,
     el('footer', {}, videos.length > 1 ? el('button', { className: 'round', 'aria-label': 'Previous video', onclick: () => step(-1) }, icon('back')) : null,
       el('div', { className: 'grow' }, el('b', {}, i.n), el('p', {}, `${money(i.p)} at ${storeName(i.s)}`)), heart(i), videos.length > 1 ? el('button', { className: 'round', 'aria-label': 'Next video', onclick: () => step(1) }, icon('next')) : null));
   document.body.append(d); d.showModal(); show();

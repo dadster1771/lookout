@@ -41,8 +41,11 @@ async function open({ installed = true, ua, path = '#deals', offlineApi = false 
   const ctx = await browser.newContext({ ...devices['iPhone 14'], userAgent: ua || IPHONE, permissions: ['notifications'] });
   await ctx.route(/content\.gapinc\.com|assets\.aritzia\.com/, r => r.fulfill({ contentType: 'image/svg+xml', body: PIC(+(r.request().url().match(/(\d{4,5})/)?.[1] || 0)) }));
   await ctx.route(/gapcanada\.ca\/browse|aritzia\.com\/en\/product/, r => r.fulfill({ contentType: 'text/html', body: '<title>product</title>' }));
-  // Stands in for TikTok's player: says it is ready, except for the one video that was deleted.
-  await ctx.route(/www\.tiktok\.com\/player/, r => r.fulfill({ contentType: 'text/html', body: `<body style="margin:0;background:linear-gradient(#b98,#435);color:#fff">video<script>parent.postMessage({'x-tiktok-player':true,type:${/7542580587668819230/.test(r.request().url()) ? "'onPlayerError',value:{errorCode:1001}" : "'onPlayerReady'"}},'*')</script>` }));
+  // Stands in for TikTok's player, which only says it is ready when it was asked to autoplay. One video was deleted.
+  await ctx.route(/www\.tiktok\.com\/player/, r => {
+    const u = r.request().url(), said = /7542580587668819230/.test(u) ? "{type:'onPlayerError',value:{errorCode:1001}}" : /autoplay=1/.test(u) ? "{type:'onPlayerReady'},{type:'onStateChange',value:1}" : '';
+    return r.fulfill({ contentType: 'text/html', body: `<body style="margin:0;background:linear-gradient(#b98,#435);color:#fff">video<script>const say=m=>parent.postMessage({'x-tiktok-player':true,...m},'*');parent.postMessage('[tea-sdk]ready','*');[${said}].forEach(say);window.got=[];addEventListener('message',e=>got.push(e.data.type))</script>` });
+  });
   await ctx.addInitScript(({ installed, p256dh, auth }) => {
     if (installed) Object.defineProperty(navigator, 'standalone', { value: true });
     // The browser's push service is not reachable from a test, so only that one step is stood in for.
@@ -248,6 +251,9 @@ test('a piece shows people wearing it, plays full screen, and drops a deleted vi
   assert.ok(await page.locator('.clip iframe').count() <= 3, 'only the clips in view are loaded'); assert.equal(await page.locator('.worn header p').count(), 0);
   await page.evaluate(() => { document.querySelector('.worn .row').scrollLeft = 260; }); await page.waitForFunction(() => document.querySelectorAll('.clip').length === 5); await shot(page, 'worn');
   await page.locator('.clip').first().tap(); const f = page.locator('.clips iframe'); assert.match(await f.getAttribute('src'), /autoplay=1/); const one = await f.getAttribute('src'); await shot(page, 'clip');
+  const heard = src => page.frames().filter(x => x.url().includes('/player/') && (x.url() === src) === true)[0].evaluate(() => got);
+  const behind = await page.locator('.clip iframe.ready').first().getAttribute('src'); assert.equal((await heard(behind)).at(-1), 'pause', 'previews rest while one is open');
+  assert.ok(!(await heard(one)).includes('unMute'), 'starts silent'); await page.tap('.clips .sound'); await page.waitForTimeout(200); assert.ok((await heard(one)).includes('unMute')); assert.equal(await page.textContent('.clips .sound'), 'Sound on');
   await page.tap('[aria-label="Next video"]'); assert.notEqual(await f.getAttribute('src'), one); await page.tap('.clips .save'); await page.tap('.clips [aria-label=Close]'); assert.ok(await page.evaluate(id => JSON.parse(localStorage.saved)[id], i.i));
   await as('Cozy Sweatfleece Mega Jogger'); assert.match(await page.textContent('.worn header'), /Sweatfleece, so the cut may differ/);
   await as('Quiet Skirt'); assert.equal(await page.locator('.worn').count(), 0); assert.match(await page.getAttribute('a.wide', 'href'), /tiktok\.com\/search\?q=Aritzia%20Quiet%20Skirt/); site.state.overrides['/data/aritzia.json'] = kept;
