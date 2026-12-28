@@ -1,5 +1,6 @@
 import { learn, knows, pick, reason, similar, outfit, indexText, searcher, inSize } from './taste.js';
 import { ON } from './features.js';
+import { worn, searchFor } from './worn.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const main = $('#main');
@@ -21,7 +22,7 @@ const svg = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
 const ICON = {
   heart: svg('<path d="M12 20S4 15 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3C20 15 12 20 12 20Z"/>'), no: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
   share: svg('<path d="M12 15V3m0 0L8 7m4-4 4 4M7 11H5v10h14V11h-2"/>'), plus: svg('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/>'),
-  back: svg('<path d="M15 5l-7 7 7 7"/>'), next: svg('<path d="M9 5l7 7-7 7"/>'), search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'), tune: svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+  play: svg('<path d="M8 5.500v13l11-6.500z"/>'), back: svg('<path d="M15 5l-7 7 7 7"/>'), next: svg('<path d="M9 5l7 7-7 7"/>'), search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'), tune: svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
   shuffle: svg('<path d="M4 7h3c5 0 5 10 10 10h3m0 0-2.500-2.500M20 17l-2.500 2.500M4 17h3c1.500 0 2.500-.9 3.300-2M14 9c.8-1.200 1.700-2 3-2h3m0 0-2.500-2.500M20 7l-2.500 2.500"/>'),
 };
 const icon = k => el('i', { className: 'ic', html: ICON[k] });
@@ -353,7 +354,54 @@ function itemView({ id }) {
   draw();
   if (listed) details(i).then(d => { if (d.length && body.isConnected) { colours = d; draw(); } }).catch(() => {});
   const pool = data ? suggestable() : [];
-  return [bar(''), body, !ON.outfits || ['Shorts', 'Activewear', 'Sleepwear', 'Underwear & Socks', 'Swim'].includes(i.c) || i.w !== 'W' ? null : lookBlock(pool, taste(), i), shelf('More like this', similar(i, live().filter(x => !x.x || i.x)), { make: x => card(x, { nope: false }) })];
+  return [bar(''), body, ON.worn && listed ? wornBlock(i) : null, !ON.outfits || ['Shorts', 'Activewear', 'Sleepwear', 'Underwear & Socks', 'Swim'].includes(i.c) || i.w !== 'W' ? null : lookBlock(pool, taste(), i), shelf('More like this', similar(i, live().filter(x => !x.x || i.x)), { make: x => card(x, { nope: false }) })];
+}
+/* ---------- people wearing it ---------- */
+// TikTok's own player, asked to leave its buttons and captions out. The creator's name stays: it is their video.
+const PLAYER = 'https://www.tiktok.com';
+const player = (v, more = '') => el('iframe', { src: `${PLAYER}/player/v1/${v.id}?controls=0&description=0&music_info=0&rel=0&loop=1${more}`, title: `Video by ${v.by}`, allow: 'autoplay; encrypted-media; fullscreen' });
+// A video can be deleted, or TikTok can be unreachable. Then it leaves quietly instead of showing an empty box.
+function watchPlayer(frame, gone, wait = 12000) {
+  const stop = () => { removeEventListener('message', hear); clearTimeout(timer); };
+  const hear = e => {
+    if (e.origin !== PLAYER || e.source !== frame.contentWindow) return;
+    let m = e.data; if (typeof m === 'string') try { m = JSON.parse(m); } catch { return; }
+    if (m?.type === 'onPlayerReady') { clearTimeout(timer); frame.classList.add('ready'); }
+    if (m?.type === 'onPlayerError' && (m.value?.errorCode ?? 0) < 3000) { stop(); gone(); }
+  };
+  const timer = setTimeout(() => { stop(); gone(); }, wait);
+  addEventListener('message', hear);
+  return stop;
+}
+function wornBlock(i) {
+  const w = worn(i), find = el('a', { className: 'wide', href: searchFor(i, storeName(i.s)), target: '_blank', rel: 'noopener noreferrer' }, el('div', {}, el('b', {}, 'See people wearing it'), el('p', { className: 'soft' }, 'Looks this piece up on TikTok')), icon('next'));
+  const alone = () => el('div', { className: 'pad', style: 'padding-top:24px' }, find);
+  if (!w) return alone();
+  const box = el('section', { className: 'shelf worn' }), row = el('div', { className: 'row' }), videos = [...w.videos];
+  const near = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    near.unobserve(e.target); const { v } = e.target, frame = player(v);
+    e.target.lastChild.before(frame); watchPlayer(frame, () => { if (!e.target.isConnected) return; videos.splice(videos.indexOf(v), 1); e.target.remove(); if (!videos.length) box.replaceWith(alone()); });
+  }), { rootMargin: '0px 60px' });
+  for (const v of w.videos) {
+    const tile = el('button', { className: 'clip', 'aria-label': `Play video by ${v.by}`, onclick: () => clipSheet(i, videos, videos.indexOf(v)) }, photo(i.g, { className: 'wait' }), el('span', { className: 'cover' }));
+    tile.v = v; row.append(tile); near.observe(tile);
+  }
+  box.append(el('header', {}, el('div', {}, el('h2', {}, 'People wearing it'), w.line ? el('p', { className: 'soft' }, `${w.line}, so the cut may differ from this one`) : null), el('a', { className: 'link', href: find.href, target: '_blank', rel: 'noopener noreferrer' }, 'Find more')), row);
+  return box;
+}
+function clipSheet(i, videos, at) {
+  let stop = () => {};
+  const d = el('dialog', { className: 'clips', 'aria-label': 'People wearing it', onclose: () => { stop(); d.remove(); } }), stage = el('div', { className: 'screen' });
+  const step = by => { at = (at + by + videos.length) % videos.length; show(); };
+  const show = () => {
+    stop(); const v = videos[at], frame = player(v, '&autoplay=1');
+    stage.replaceChildren(frame); stop = watchPlayer(frame, () => stage.replaceChildren(el('div', { className: 'empty' }, el('p', {}, 'This video won\'t play right now.'), el('a', { className: 'link', href: `${PLAYER}/@${v.by}/video/${v.id}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open it on TikTok'))));
+  };
+  d.append(el('button', { className: 'round', 'aria-label': 'Close', onclick: () => d.close() }, icon('no')), stage,
+    el('footer', {}, videos.length > 1 ? el('button', { className: 'round', 'aria-label': 'Previous video', onclick: () => step(-1) }, icon('back')) : null,
+      el('div', { className: 'grow' }, el('b', {}, i.n), el('p', {}, `${money(i.p)} at ${storeName(i.s)}`)), heart(i), videos.length > 1 ? el('button', { className: 'round', 'aria-label': 'Next video', onclick: () => step(1) }, icon('next')) : null));
+  document.body.append(d); d.showModal(); show();
 }
 function listSheet(i, done) {
   if (!saved[i.i]) setSaved(i, true);
@@ -432,6 +480,7 @@ function savedView() {
 
 /* ---------- you ---------- */
 const NEWS = [
+  ['December 28', 'See it on real people', ['Popular pieces show videos of people wearing them', 'Tap one to watch it full screen, and save the piece from there']],
   ['December 27, a little later', 'It keeps looking for you', ['Save any search and its matches show on For You', 'Set a different size for one store', 'Saved things say when your size sells out or comes back', 'Give a list a budget', 'Shop by colour']],
   ['December 27', 'Lookout is a whole shopping app now', ['For You learns what you like', 'Shop every store in one place, with search, colours and your sizes', 'Outfit ideas and quick picks', 'Lists, and a note when something you saved gets cheaper', 'A place to say what you love and what you\'d change']],
 ];
@@ -445,6 +494,7 @@ function youView() {
       row('My sizes', me.sizes.length ? me.sizes.join(', ') + (ON.storeSizes && Object.values(me.fit).some(x => x.length) ? ', and some by store' : '') : 'So you only see what fits', 'sizes'), ON.quiz && row('Style quiz', me.quiz ? 'Take it again any time' : 'One minute, better picks', 'quiz'),
       row('Alerts', alerts.on ? 'On' : 'Off', 'alerts'), row('Stores', 'Pick your stores and ask for more', 'stores'), ON.yourSay && row('Your say', 'What you love, what you\'d change, what you wish it had', 'say'), row('What\'s new', NEWS[0][1], 'news')),
     el('p', { className: 'pad soft', style: 'padding-top:20px' }, alerts.on && alerts.drops ? 'Your sizes and style stay on this phone. To tell you about price drops, the list of things you saved is kept with your alerts sign-up. You can turn that off under Alerts.' : 'Your sizes, saves and style stay on this phone. Nobody else can see them.'),
+    ON.worn ? el('p', { className: 'pad soft', style: 'padding-top:8px' }, 'Videos on a piece\'s page come from TikTok, so TikTok can tell they were opened.') : null,
     el('div', { className: 'pad', style: 'padding-top:8px' }, el('button', { className: 'link', onclick: () => { const before = { me, seen, no, swiped: load('swiped', []) }; seen = []; no = {}; keep('seen', seen); keep('no', no); keep('swiped', []); keepMe({ colours: [], budget: 0, loved: [], quiz: false }); render(); toast('Style forgotten. Your saves are still here.', 'Undo', () => { ({ seen, no } = before); keep('seen', seen); keep('no', no); keep('swiped', before.swiped); keepMe(before.me); render(); }); } }, 'Forget my style')),
   ];
 }

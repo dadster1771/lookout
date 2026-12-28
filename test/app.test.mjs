@@ -41,6 +41,8 @@ async function open({ installed = true, ua, path = '#deals', offlineApi = false 
   const ctx = await browser.newContext({ ...devices['iPhone 14'], userAgent: ua || IPHONE, permissions: ['notifications'] });
   await ctx.route(/content\.gapinc\.com|assets\.aritzia\.com/, r => r.fulfill({ contentType: 'image/svg+xml', body: PIC(+(r.request().url().match(/(\d{4,5})/)?.[1] || 0)) }));
   await ctx.route(/gapcanada\.ca\/browse|aritzia\.com\/en\/product/, r => r.fulfill({ contentType: 'text/html', body: '<title>product</title>' }));
+  // Stands in for TikTok's player: says it is ready, except for the one video that was deleted.
+  await ctx.route(/www\.tiktok\.com\/player/, r => r.fulfill({ contentType: 'text/html', body: `<body style="margin:0;background:linear-gradient(#b98,#435);color:#fff">video<script>parent.postMessage({'x-tiktok-player':true,type:${/7542580587668819230/.test(r.request().url()) ? "'onPlayerError',value:{errorCode:1001}" : "'onPlayerReady'"}},'*')</script>` }));
   await ctx.addInitScript(({ installed, p256dh, auth }) => {
     if (installed) Object.defineProperty(navigator, 'standalone', { value: true });
     // The browser's push service is not reachable from a test, so only that one step is stood in for.
@@ -238,6 +240,18 @@ test('saved things say when your size comes back or sells out', async () => {
   const as = async (mine, was) => { await page.evaluate(([i, mine, was]) => { localStorage.me = JSON.stringify({ sizes: [mine], quiz: true }); localStorage.saved = JSON.stringify({ [i.i]: { ...i, z: was, at: 1, was: i.p } }); }, [i, mine, was]); await page.goto('about:blank'); await page.goto(site.url + '#saved'); await tabTo(page, 'home'); await page.waitForSelector('.store'); await tabTo(page, 'saved'); await page.waitForSelector('.card'); return page.locator('.card').textContent(); };
   const other = /^\d+$/.test(z) ? (+z > 20 ? '34' : '18') : '4X'; assert.ok(!i.z.includes(other));
   assert.match(await as(z, [other]), /Your size is back/); assert.match(await as(other, [other]), /Your size sold out/); assert.doesNotMatch(await as(z, i.z), /Your size/); await ctx.close();
+});
+test('a piece shows people wearing it, plays full screen, and drops a deleted video', async () => {
+  const { ctx, page, errors } = await open(); const i = data.data.items.find(i => i.s === 'aritzia' && i.w === 'W'), kept = site.state.overrides['/data/aritzia.json'];
+  const as = async n => { site.state.overrides['/data/aritzia.json'] = JSON.stringify([{ ...i, n }]); await page.goto('about:blank'); await page.goto(`${site.url}?n=${encodeURIComponent(n)}#item=${encodeURIComponent(i.i)}`); await page.waitForSelector('.item'); };
+  await as('The Effortless Pant™ - Crepette™'); await page.locator('.worn').scrollIntoViewIfNeeded(); await page.waitForSelector('.clip iframe.ready');
+  assert.ok(await page.locator('.clip iframe').count() <= 3, 'only the clips in view are loaded'); assert.equal(await page.locator('.worn header p').count(), 0);
+  await page.evaluate(() => { document.querySelector('.worn .row').scrollLeft = 260; }); await page.waitForFunction(() => document.querySelectorAll('.clip').length === 5); await shot(page, 'worn');
+  await page.locator('.clip').first().tap(); const f = page.locator('.clips iframe'); assert.match(await f.getAttribute('src'), /autoplay=1/); const one = await f.getAttribute('src'); await shot(page, 'clip');
+  await page.tap('[aria-label="Next video"]'); assert.notEqual(await f.getAttribute('src'), one); await page.tap('.clips .save'); await page.tap('.clips [aria-label=Close]'); assert.ok(await page.evaluate(id => JSON.parse(localStorage.saved)[id], i.i));
+  await as('Cozy Sweatfleece Mega Jogger'); assert.match(await page.textContent('.worn header'), /Sweatfleece, so the cut may differ/);
+  await as('Quiet Skirt'); assert.equal(await page.locator('.worn').count(), 0); assert.match(await page.getAttribute('a.wide', 'href'), /tiktok\.com\/search\?q=Aritzia%20Quiet%20Skirt/); site.state.overrides['/data/aritzia.json'] = kept;
+  assert.deepEqual(errors, []); await ctx.close();
 });
 test('installable: standalone manifest, icons, Apple tags', async () => {
   const m = JSON.parse(await readFile(root + '/manifest.webmanifest')), html = await readFile(root + '/index.html', 'utf8');

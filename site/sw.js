@@ -1,6 +1,6 @@
 // Network first with a short leash, so a weak signal still opens the last good copy.
-const CACHE = 'lookout-v3', PREFS = 'lookout-prefs';
-const SHELL = ['./', 'app.css', 'app.js', 'taste.js', 'features.js', 'config.json', 'manifest.webmanifest', 'icons/icon-192.png', 'data/index.json'];
+const CACHE = 'lookout-v4', PREFS = 'lookout-prefs';
+const SHELL = ['./', 'app.css', 'app.js', 'taste.js', 'features.js', 'worn.js', 'config.json', 'manifest.webmanifest', 'icons/icon-192.png', 'data/index.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.allSettled(SHELL.map(u => c.add(new Request(u, { cache: 'reload' }))))).then(() => self.skipWaiting()));

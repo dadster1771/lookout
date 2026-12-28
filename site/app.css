@@ -156,3 +156,12 @@ select.chip { border: 0; appearance: none; -webkit-appearance: none; padding-rig
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 .meter { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent); }
 .panel .chip[aria-pressed=false] { background: var(--bg); }
+.clip { position: relative; flex: 0 0 44%; max-width: 190px; aspect-ratio: 9/16; border-radius: 16px; overflow: hidden; background: var(--panel); scroll-snap-align: start; padding: 0; }
+.clip iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; opacity: 0; transition: opacity .3s; } .clip iframe.ready { opacity: 1; }
+.clip .cover { position: absolute; inset: 0; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.clips { border: 0; padding: 0; margin: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; background: #0f0b10; color: #fff; } .clips::backdrop { background: #0f0b10; }
+.clips[open] { display: grid; box-sizing: border-box; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); justify-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
+.clips > .round { justify-self: end; } .clips .round { background: rgb(255 255 255 / .14); color: #fff; flex: none; }
+.screen { min-height: 0; height: 100%; aspect-ratio: 9/16; max-width: 100%; border-radius: 20px; overflow: hidden; background: #1c161e; display: grid; place-items: center; } .screen iframe { width: 100%; height: 100%; border: 0; }
+.clips footer { width: 100%; max-width: 520px; display: flex; align-items: center; gap: 12px; } .clips footer p { opacity: .8; } .clips footer .grow { min-width: 0; } .clips footer b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .clips footer .act { position: static; flex: none; } .clips .act i { background: rgb(255 255 255 / .14); width: 44px; height: 44px; } .clips .act svg { stroke: #fff; }
+.clip .wait { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); max-width: none; object-fit: cover; filter: blur(14px); opacity: .55; }

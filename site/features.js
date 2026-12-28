@@ -3,6 +3,7 @@
 export const ON = {
   quiz: true, // the style quiz
   quickPicks: true, // one at a time, love it or leave it
+  worn: true, // videos of people wearing it, on a piece's page
   outfits: true, // outfit ideas and saved looks
   lists: true, // named lists inside Saved
   occasions: true, // going out, work, vacation, wedding guest

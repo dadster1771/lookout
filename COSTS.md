@@ -14,6 +14,7 @@ code talks to a service or package that is not listed here.
 | Old Navy product feed (gapcanada.ca) | Public feed the store's own site uses | 0 | No |
 | Gap, Banana Republic and Athleta product feeds (gapcanada.ca) | Public feed the store's own site uses | 0 | No |
 | Knix product list (knix.ca) | The shop's own public list | 0 | No |
+| TikTok embed player (tiktok.com) | Plays public videos inside a piece's page | 0 | No |
 | web-push (npm) | Open source library that signs and encrypts notifications | 0 | No |
 | playwright (npm) | Open source, tests only | 0 | No |
 
