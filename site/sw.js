@@ -1,5 +1,5 @@
 // Network first with a short leash, so a weak signal still opens the last good copy.
-const CACHE = 'lookout-v6', PREFS = 'lookout-prefs';
+const CACHE = 'lookout-v7', PREFS = 'lookout-prefs';
 const SHELL = ['./', 'app.css', 'app.js', 'taste.js', 'features.js', 'worn.js', 'config.json', 'manifest.webmanifest', 'icons/icon-192.png', 'data/index.json'];
 
 self.addEventListener('install', e => {

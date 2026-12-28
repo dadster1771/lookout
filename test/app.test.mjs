@@ -41,10 +41,10 @@ async function open({ installed = true, ua, path = '#deals', offlineApi = false 
   const ctx = await browser.newContext({ ...devices['iPhone 14'], userAgent: ua || IPHONE, permissions: ['notifications'] });
   await ctx.route(/content\.gapinc\.com|assets\.aritzia\.com/, r => r.fulfill({ contentType: 'image/svg+xml', body: PIC(+(r.request().url().match(/(\d{4,5})/)?.[1] || 0)) }));
   await ctx.route(/gapcanada\.ca\/browse|aritzia\.com\/en\/product/, r => r.fulfill({ contentType: 'text/html', body: '<title>product</title>' }));
-  // Stands in for TikTok's player, which only says it is ready when it was asked to autoplay. One video was deleted.
+  // Stands in for TikTok's player, which only says it is ready when it was asked to autoplay. One video was deleted, and one is refused by the phone (Low Power Mode).
   await ctx.route(/www\.tiktok\.com\/player/, r => {
-    const u = r.request().url(), said = /7542580587668819230/.test(u) ? "{type:'onPlayerError',value:{errorCode:1001}}" : /autoplay=1/.test(u) ? "{type:'onPlayerReady'},{type:'onStateChange',value:1}" : '';
-    return r.fulfill({ contentType: 'text/html', body: `<body style="margin:0;background:linear-gradient(#b98,#435);color:#fff">video<script>const say=m=>parent.postMessage({'x-tiktok-player':true,...m},'*');parent.postMessage('[tea-sdk]ready','*');[${said}].forEach(say);window.got=[];addEventListener('message',e=>got.push(e.data.type))</script>` });
+    const u = r.request().url(), said = /7542580587668819230/.test(u) ? "{type:'onPlayerError',value:{errorCode:1001}}" : /7287265928230882565/.test(u) ? (/autoplay=1/.test(u) ? "{type:'onPlayerReady'}" : '') : /autoplay=1/.test(u) ? "{type:'onPlayerReady'},{type:'onStateChange',value:1}" : '';
+    return r.fulfill({ contentType: 'text/html', body: `<body style="margin:0;background:linear-gradient(#b98,#435);color:#fff">video<script>const say=m=>parent.postMessage({'x-tiktok-player':true,...m},'*');parent.postMessage('[tea-sdk]ready','*');[${said}].forEach(say);window.got=[];addEventListener('message',e=>{got.push(e.data.type);if(${/StateChange/.test(said)}&&e.data.type==='pause')say({type:'onStateChange',value:2});if(${/StateChange/.test(said)}&&e.data.type==='play')say({type:'onStateChange',value:1})})</script>` });
   });
   await ctx.addInitScript(({ installed, p256dh, auth }) => {
     if (installed) Object.defineProperty(navigator, 'standalone', { value: true });
@@ -248,14 +248,17 @@ test('a piece shows people wearing it, plays full screen, and drops a deleted vi
   const { ctx, page, errors } = await open(); const i = data.data.items.find(i => i.s === 'aritzia' && i.w === 'W'), kept = site.state.overrides['/data/aritzia.json'];
   const as = async n => { site.state.overrides['/data/aritzia.json'] = JSON.stringify([{ ...i, n }]); await page.goto('about:blank'); await page.goto(`${site.url}?n=${encodeURIComponent(n)}#item=${encodeURIComponent(i.i)}`); await page.waitForSelector('.item'); };
   await as('The Effortless Pant™ - Crepette™'); await page.locator('.worn').scrollIntoViewIfNeeded(); await page.waitForSelector('.clip iframe.ready');
-  assert.ok(await page.locator('.clip iframe').count() <= 3, 'only the clips in view are loaded'); assert.equal(await page.locator('.worn header p').count(), 0);
+  assert.ok(await page.locator('.clip iframe').count() <= 3, 'only the clips in view are loaded'); assert.match(await page.locator('.clip iframe').first().getAttribute('src'), /autoplay=1/); assert.match(await page.locator('.clip iframe').first().getAttribute('src'), /play_button=0/);
+  assert.match(await page.getAttribute('.worn a.wide', 'href'), /search\?q=Aritzia%20The%20Effortless%20Pant$/); assert.match(await page.textContent('.worn a.wide'), /Search TikTok/); assert.equal(await page.locator('.worn header p').count(), 0);
   await page.evaluate(() => { document.querySelector('.worn .row').scrollLeft = 260; }); await page.waitForFunction(() => document.querySelectorAll('.clip').length === 5); await shot(page, 'worn');
   await page.locator('.clip').first().tap(); const f = page.locator('.clips iframe'); assert.match(await f.getAttribute('src'), /autoplay=1/); const one = await f.getAttribute('src'); await shot(page, 'clip');
   const heard = src => page.frames().filter(x => x.url().includes('/player/') && (x.url() === src) === true)[0].evaluate(() => got);
-  const behind = await page.locator('.clip iframe.ready').first().getAttribute('src'); assert.equal((await heard(behind)).at(-1), 'pause', 'previews rest while one is open'); assert.match(behind, /force_muted=1/, 'previews never make a sound');
+  const behind = await page.locator('.clip iframe').first().getAttribute('src'); assert.equal(await page.locator('.clip iframe.ready').count(), 0, 'a resting preview is covered'); assert.equal((await heard(behind)).at(-1), 'pause', 'previews rest while one is open'); assert.match(behind, /force_muted=1/, 'previews never make a sound');
   assert.ok(!(await heard(one)).includes('unMute'), 'starts silent'); await page.tap('.clips .sound'); await page.waitForTimeout(200); assert.ok((await heard(one)).includes('unMute')); assert.equal(await page.textContent('.clips .sound'), 'Sound on');
   await page.tap('[aria-label="Next video"]'); assert.notEqual(await f.getAttribute('src'), one); await page.tap('.clips .save'); await page.tap('.clips [aria-label=Close]'); await page.waitForTimeout(200); assert.deepEqual((await heard(behind)).slice(-2), ['mute', 'play']); assert.ok(await page.evaluate(id => JSON.parse(localStorage.saved)[id], i.i));
   await as('Cozy Sweatfleece Mega Jogger'); assert.match(await page.textContent('.worn header'), /Sweatfleece, so the cut may differ/);
+  await page.waitForSelector('.clip.still'); assert.equal(await page.locator('.clip.still iframe.ready').count(), 0, 'a refused clip shows the photo, not a play button'); await page.locator('.worn').scrollIntoViewIfNeeded(); await shot(page, 'still');
+  await page.locator('.clip.still').first().tap(); await page.waitForSelector('.clips iframe.ready'); assert.ok(!(await page.getAttribute('.clips iframe', 'src')).includes('play_button=0')); await page.tap('.clips [aria-label=Close]');
   await as('Quiet Skirt'); assert.equal(await page.locator('.worn').count(), 0); assert.match(await page.getAttribute('a.wide', 'href'), /tiktok\.com\/search\?q=Aritzia%20Quiet%20Skirt/); site.state.overrides['/data/aritzia.json'] = kept;
   assert.deepEqual(errors, []); await ctx.close();
 });
